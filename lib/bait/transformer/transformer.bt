@@ -13,6 +13,7 @@ pub struct Transformer {
 	mut path string
 	mut pkg string
 	mut default_funs []ast.StmtId // Functions lifted from struct field defaults
+	mut match_subjects i32 // Counter for the variables of match subjects
 }
 
 pub fun (mut t Transformer) transform_files(mut files []ast.File) {
@@ -218,11 +219,70 @@ fun (mut t Transformer) fun_decl(mut node ast.FunDecl) ast.Stmt {
 }
 
 fun (mut t Transformer) if_match(mut node ast.IfMatch) {
+	if node.is_match {
+		t.match_subject_once(mut node)
+	}
+
 	for mut branch in node.branches {
 		mut cond := t.pool.expr(branch.cond)
 		_ = t.expr(mut cond)
 		t.stmts(branch.stmts)
 	}
+}
+
+// The parser repeats the match subject in every condition (distinct ids sharing one node).
+// A subject that is not trivially pure must be evaluated only once: it is moved into
+// `node.subject` and every occurrence reads the variable `node.subject_var` instead.
+fun (mut t Transformer) match_subject_once(mut node ast.IfMatch) {
+	mut ids := []ast.ExprId
+	for branch in node.branches {
+		if branch.cond != ast.NO_EXPR {
+			ids.push_many(t.match_subject_ids(branch.cond))
+		}
+	}
+	if ids.length == 0 or t.is_pure(t.pool.expr(ids[0])) {
+		return
+	}
+
+	t.match_subjects += 1
+	node.subject_var = '_ms${t.match_subjects}'
+	node.subject = t.pool.add_expr(t.pool.expr(ids[0]))
+	t.expr_id(node.subject)
+	for id in ids {
+		t.pool.set_expr(id, ast.Ident{ name = node.subject_var })
+	}
+}
+
+// Whether evaluating `expr` more than once is unobservable and cheap
+fun (t Transformer) is_pure(expr ast.Expr) bool {
+	return match expr {
+		ast.BoolLiteral, ast.CharLiteral, ast.EnumVal, ast.FloatLiteral, ast.Ident, ast.IntegerLiteral, ast.StringLiteral { true }
+		ast.SelectorExpr { t.is_pure(t.pool.expr(expr.expr)) }
+		else { false }
+	}
+}
+
+// Ids of the match subject in a branch condition, in evaluation order
+fun (t Transformer) match_subject_ids(id ast.ExprId) []ast.ExprId {
+	cond := t.pool.expr(id)
+	if not (cond is ast.InfixExpr) {
+		return []ast.ExprId
+	}
+	infix := cond as ast.InfixExpr
+	if infix.is_match {
+		// The checker may wrap the subject in a cast
+		mut left := infix.left
+		for t.pool.expr(left) is ast.AsCast {
+			left = (t.pool.expr(left) as ast.AsCast).expr
+		}
+		return [left]
+	}
+	if infix.op == .key_or {
+		mut ids := t.match_subject_ids(infix.left)
+		ids.push_many(t.match_subject_ids(infix.right))
+		return ids
+	}
+	return []ast.ExprId
 }
 
 fun (mut t Transformer) return_stmt(mut node ast.ReturnStmt) {

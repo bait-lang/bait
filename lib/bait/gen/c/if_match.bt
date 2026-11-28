@@ -21,6 +21,15 @@ fun (mut g Gen) if_match(node ast.IfMatch) {
 		g.writeln('${typ} ${tmp};')
 	}
 
+	// Evaluate a non-trivial match subject only once, see `Transformer.match_subject_once`.
+	// Statements of the subject (or-blocks) are moved in front of the variable
+	if node.subject != ast.NO_EXPR {
+		g.save_stmt_offset()
+		g.write('${g.typ(node.subject_type)} ${node.subject_var} = ')
+		g.expr(g.pool.expr(node.subject))
+		g.writeln(';')
+	}
+
 	for i, b in node.branches {
 		if i > 0 {
 			g.write('} else ')

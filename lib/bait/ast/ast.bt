@@ -334,6 +334,11 @@ pub struct IfMatch {
 	pub is_match bool // Note: match cannot be comptime
 	pub has_else bool
 	global branches []IfBranch
+	// Type of the match subject. The transformer moves a subject that is not trivially pure
+	// into `subject`, which the gens evaluate once into the variable `subject_var`
+	global subject_type Type
+	global subject ExprId
+	global subject_var string
 	pub pos token.Pos
 }
 

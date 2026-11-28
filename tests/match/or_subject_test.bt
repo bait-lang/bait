@@ -1,0 +1,74 @@
+// SPDX-FileCopyrightText: Lukas Neubert <lukas.neubert@proton.me>
+// SPDX-License-Identifier: MIT
+
+struct Counter {
+	mut calls i32
+}
+
+fun next(mut c Counter, n i32) !i32 {
+	c.calls += 1
+	if n < 0 {
+		return error('negative')
+	}
+	return n
+}
+
+fun describe(mut c Counter, n i32) string {
+	return match next(mut c, n) or { 3 } {
+		1, 2 { 'low' }
+		3 { 'three' }
+		else { 'other' }
+	}
+}
+
+fun test_match_or_subject_evaluated_once() {
+	mut c := Counter{}
+	assert describe(mut c, 2) == 'low'
+	assert describe(mut c, -1) == 'three'
+	assert describe(mut c, 7) == 'other'
+	assert c.calls == 3
+
+	mut s := ''
+	match next(mut c, 9) or { 0 } {
+		1 { s = 'one' }
+		9 { s = 'nine' }
+		else { s = 'else' }
+	}
+	assert s == 'nine'
+	assert c.calls == 4
+}
+
+fun count(mut c Counter, n i32) i32 {
+	c.calls += 1
+	return n
+}
+
+fun test_match_call_subject_evaluated_once() {
+	mut c := Counter{}
+	mut s := ''
+	match count(mut c, 3) {
+		1 { s = 'one' }
+		2, 3 { s = 'two or three' }
+		else { s = 'else' }
+	}
+	assert s == 'two or three'
+	assert c.calls == 1
+
+	x := match count(mut c, 5) {
+		1, 2, 3 { 'low' }
+		else { 'high' }
+	}
+	assert x == 'high'
+	assert c.calls == 2
+}
+
+fun test_match_nested_or_subject() {
+	mut c := Counter{}
+	x := match next(mut c, -1) or { 1 } + 1 {
+		1 { 'one' }
+		2, 3 { 'two or three' }
+		else { 'else' }
+	}
+	assert x == 'two or three'
+	assert c.calls == 1
+}

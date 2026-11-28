@@ -199,6 +199,11 @@ assign the parameter itself (`expr = ...`).
   reuses children when it builds new nodes), so never transform the same id twice. Distinct ids can
   also share one boxed node (`add_expr(e)` called twice with the same `Expr` value, e.g. the match
   subject in `parser.cond_list_to_infix`), so never transform the same *node* twice either.
+  A match subject that is not trivially pure (ident, literal, enum value, selector chain on those)
+  is moved by the transformer (`match_subject_once`) into a new id `IfMatch.subject`, transformed once
+  there, and every occurrence id is replaced by an `Ident` of `IfMatch.subject_var`. The gens evaluate
+  `subject` once into that variable (typed with `IfMatch.subject_type` from the checker) after a
+  `save_stmt_offset()`, so statements of the subject (or-blocks) are emitted right before it.
 
 **Lists of handles.** `[]ExprId` fields are read element-wise through the pool. Replacing an element
 stores a new handle in the list (`node.exprs[i] = c.pool.add_expr(...)`); transforming one in place uses
