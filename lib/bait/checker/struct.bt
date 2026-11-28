@@ -67,7 +67,7 @@ fun (mut c Checker) struct_decl(node ast.StructDecl) {
 fun (mut c Checker) concrete_type(typ ast.Type) ast.Type {
 	sym := c.table.get_sym(typ)
 	if sym.kind == .generic and c.cur_concrete_types.length > 0 {
-		i := c.cur_fun.generic_names.index(sym.mix_name)
+		i := c.cur_generic_names.index(sym.mix_name)
 		if i < 0 or i >= c.cur_concrete_types.length {
 			return typ
 		}

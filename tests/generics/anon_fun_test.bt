@@ -43,3 +43,18 @@ fun test_anon_fun_using_generic_type() {
 	assert count_pushed(1.5) == 2
 	assert count_pushed(1) == 2
 }
+
+fun pass_through[T](x T) T {
+	f := fun (a T) T {
+		g := fun (b T) T {
+			return b
+		}
+		return g(a)
+	}
+	return f(x)
+}
+
+fun test_anon_fun_with_generic_params() {
+	assert pass_through(3) == 3
+	assert pass_through('a') == 'a'
+}

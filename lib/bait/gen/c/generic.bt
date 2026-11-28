@@ -34,6 +34,24 @@ fun (mut g Gen) concrete_type(typ ast.Type) ast.Type {
 		return g.table.find_or_register_generic_inst(sym.parent, conc).set_nr_amp(typ.get_nr_amp())
 	}
 
+	// Function types like `fun (T) T` of closures inside generic funs
+	if sym.kind == .fun_ {
+		info := sym.info as ast.FunInfo
+		mut params := []ast.Type
+		mut changed := false
+		for t in info.param_types {
+			ct := g.concrete_type(t)
+			changed = changed or ct != t
+			params.push(ct)
+		}
+		ret := g.concrete_type(info.return_type)
+		changed = changed or ret != info.return_type
+		if not changed {
+			return typ
+		}
+		return g.table.find_or_register_fun(params, ret, false).set_nr_amp(typ.get_nr_amp())
+	}
+
 	return typ
 }
 

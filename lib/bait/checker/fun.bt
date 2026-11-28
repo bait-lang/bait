@@ -523,7 +523,11 @@ fun (mut c Checker) call_args(mut node ast.CallExpr, poffset i32, generic_names 
 			continue
 		}
 
-		if should_resolve_generics and psym.kind == .generic {
+		if psym.kind == .generic and not generic_names.contains(psym.mix_name) {
+			// Not a generic of the callee, e.g. `T` in the params of a closure inside a generic fun
+			param_type = c.concrete_type(param_type)
+			arg.typ = c.concrete_type(arg.typ)
+		} else if should_resolve_generics and psym.kind == .generic {
 			gi := generic_names.index(psym.mix_name)
 			// Resolve the concrete type from the actual argument binding:
 			// `gi` indexes the callee's generic names, while
@@ -532,7 +536,7 @@ fun (mut c Checker) call_args(mut node ast.CallExpr, poffset i32, generic_names 
 			// generic parameters are passed in a different order.
 			arg_sym := c.table.get_sym(arg.typ)
 			if arg_sym.kind == .generic {
-				pi := c.cur_fun.generic_names.index(arg_sym.mix_name)
+				pi := c.cur_generic_names.index(arg_sym.mix_name)
 				if pi >= 0 and pi < c.cur_concrete_types.length {
 					arg.typ = c.cur_concrete_types[pi]
 				}
