@@ -75,9 +75,8 @@ children by integer handles instead of embedding them.
 > `AssertStmt.expr`, `AssignStmt.left/right`, `ExprStmt.expr`, `ReturnStmt.expr`, `ConstDecl.expr`,
 > `StaticDecl.expr`, `ForLoop.cond`, `ForClassicLoop.cond`, `ForInLoop.expr/idxvar`, `IfBranch.cond`,
 > all statement lists (`Block`, `ForLoop`, `ForClassicLoop`, `ForInLoop`, `FunDecl`, `IfBranch`, `OrBlock`,
-> `File`: `stmts []StmtId`) and `ForClassicLoop.init/inc`.
-> `ParExpr.expr` is the reference conversion. Still embedded: `AnonFun.decl`, `InterfaceDecl.methods`,
-> `File.generic_funs` (`FunDecl` values) and `ForInLoop.valvar`.
+> `File`: `stmts []StmtId`), `ForClassicLoop.init/inc`, `AnonFun.decl`, `InterfaceDecl.methods` and
+> `File.generic_funs`. `ParExpr.expr` is the reference conversion. Still embedded: `ForInLoop.valvar`.
 
 ### Pool layout
 Defined in `lib/bait/ast/pool.bt`:
@@ -230,8 +229,18 @@ Inserting or appending a statement adds it first (`node.stmts.insert(0, t.pool.a
 replacing one element stores a new handle (`node.or_block.stmts[i] = t.pool.add_stmt(...)`). New nodes that
 contain a list build it from ids (`stmts = [t.pool.add_stmt(node)]`); a struct node is added *after* its
 list is complete (lifted default functions, `gen_test_main`). Modify the list through the smartcast `mut`
-node (fact 6), never through a local copy of the array (fact 5). Copies of a `FunDecl` (`File.generic_funs`)
-share the statement ids with the original, which matches the old behaviour of sharing the boxed statements.
+node (fact 6), never through a local copy of the array (fact 5).
+
+**Nested function declarations.** `AnonFun.decl` and `InterfaceDecl.methods` hold ids of `FunDecl` nodes
+that are only reachable through that field (never part of a statement list). Read them with
+`pool.stmt(id) as ast.FunDecl` (a copy, fine for reading; the body is walked through its ids).
+`File.generic_funs` holds ids of pooled *copies* of the generic `FunDecl`s, made by the checker with
+`mut instance := node` and an own `instance.stmts = node.stmts.copy()`. `resolve_generics_funs` checks
+the copy once per concrete type through a smartcast `mut` local, so the default `ReturnStmt` that
+`fun_instance` appends lands in the copy only (once: it persists across resolve runs on both backends;
+the embedded copies were deep-cloned per run by the JS-built compiler),
+while the original in `File.stmts`, which the gens emit, stays untouched. The body statements are shared
+by id, so their `global` fields hold the result of the last check.
 
 **Statement helpers that look at children.** `Stmt.pos(pool)` takes the pool (an `ExprStmt` has no own
 position). A bare `return` stores an `ast.Void{}` node (not `NO_EXPR`), the `else` branch of an `IfBranch`

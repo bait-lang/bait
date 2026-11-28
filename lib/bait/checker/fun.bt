@@ -13,17 +13,18 @@ const ARRAY_RETURN_ARRAY_METHODS := ['filter', 'reverse', 'slice', 'copy', 'from
 
 fun (mut c Checker) anon_fun(mut node ast.AnonFun) ast.Type {
 	root_fun_decl := c.cur_fun
-	c.cur_fun = node.decl
+	decl := c.pool.stmt(node.decl) as ast.FunDecl
+	c.cur_fun = decl
 	c.open_scope()
 	c.scope.is_closure = true
 	// TODO function types cannot express `mut` params yet
-	for p in node.decl.params {
+	for p in decl.params {
 		if p.is_ref() {
 			c.error('anonymous functions cannot have `mut` parameters yet', p.pos)
 		}
 	}
-	c.fun_params(node.decl.params)
-	c.stmts(node.decl.stmts)
+	c.fun_params(decl.params)
+	c.stmts(decl.stmts)
 	c.close_scope()
 	c.cur_fun = root_fun_decl
 	return node.typ
@@ -69,7 +70,11 @@ fun (mut c Checker) fun_decl(mut node ast.FunDecl) {
 	}
 
 	if node.generic_names.length > 0 and c.cur_concrete_types.length == 0 {
-		c.file.generic_funs.push(node)
+		// Instances are checked on a pooled copy with its own statement list, so the default
+		// return added by `fun_instance` never reaches the original that the gens emit
+		mut instance := node
+		instance.stmts = node.stmts.copy()
+		c.file.generic_funs.push(c.pool.add_stmt(instance))
 		c.need_generic_resolve = true
 		return
 	}
@@ -615,11 +620,14 @@ fun (mut c Checker) or_block(mut node ast.CallExpr) {
 }
 
 fun (mut c Checker) resolve_generics_funs() {
-	for mut fn in c.file.generic_funs {
-		gtypes := c.table.generic_fun_types[fn.key]
-		for concrete in gtypes {
-			c.cur_concrete_types = concrete
-			c.fun_instance(mut fn)
+	for id in c.file.generic_funs {
+		mut stmt := c.pool.stmt(id)
+		if stmt is ast.FunDecl {
+			gtypes := c.table.generic_fun_types[stmt.key]
+			for concrete in gtypes {
+				c.cur_concrete_types = concrete
+				c.fun_instance(mut stmt)
+			}
 		}
 	}
 }

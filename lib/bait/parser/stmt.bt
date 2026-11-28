@@ -304,6 +304,7 @@ fun (mut p Parser) interface_decl() !ast.InterfaceDecl{
 	typ := p.table.register_sym(tsym)
 
 	mut methods := []ast.FunDecl
+	mut method_ids := []ast.StmtId
 	mut fields := []ast.StructField
 
 	p.check(.lcur)!
@@ -328,6 +329,7 @@ fun (mut p Parser) interface_decl() !ast.InterfaceDecl{
 		if p.tok == .lpar {
 			m := p.interface_method(fname, typ)!
 			methods.push(m)
+			method_ids.push(p.pool.add_stmt(m))
 			continue
 		}
 
@@ -353,7 +355,7 @@ fun (mut p Parser) interface_decl() !ast.InterfaceDecl{
 		lang = lang
 		name = name
 		typ = typ
-		methods = methods
+		methods = method_ids
 		fields = fields
 		pos = pos
 	}

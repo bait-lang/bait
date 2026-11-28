@@ -82,7 +82,7 @@ pub struct ForInLoop {
 }
 
 pub struct AnonFun {
-	global decl FunDecl
+	global decl StmtId // FunDecl
 	pub typ Type
 	pub pos token.Pos
 }
@@ -148,7 +148,7 @@ pub struct InterfaceDecl {
 	pub lang Language
 	pub name string
 	pub typ Type
-	pub methods []FunDecl
+	pub methods []StmtId // FunDecl
 	pub fields []StructField
 	pub pos token.Pos
 }
@@ -461,7 +461,7 @@ pub struct File {
 	global infos []errors.Message
 	global warnings []errors.Message
 	global errors []errors.Message
-	global generic_funs []FunDecl
+	global generic_funs []StmtId // Pooled FunDecl copies, one per generic function, checked per concrete type
 	pub path string
 	pub lang Language
 	pub pkg_name string // Full package name

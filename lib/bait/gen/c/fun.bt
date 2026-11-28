@@ -7,13 +7,14 @@ import bait.ast
 const PRINT_FUNS := ['println', 'eprintln', 'print', 'eprint']
 
 fun (mut g Gen) anon_fun(node ast.AnonFun) {
+	decl := g.pool.stmt(node.decl) as ast.FunDecl
 	was_line_empty := g.empty_line
 	start := g.out.length
 	last_indent := g.indent
 	last_fun := g.cur_fun
 
 	g.indent = 0
-	g.fun_decl(node.decl)
+	g.fun_decl(decl)
 	g.cur_fun = last_fun
 	g.anon_funs_out.write(g.out.substr(start, g.out.length))
 
@@ -21,7 +22,7 @@ fun (mut g Gen) anon_fun(node ast.AnonFun) {
 	g.indent = last_indent
 	g.empty_line = was_line_empty
 
-	g.write(node.decl.name)
+	g.write(decl.name)
 }
 
 fun (mut g Gen) fun_decl(node ast.FunDecl) {

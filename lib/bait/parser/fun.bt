@@ -155,12 +155,12 @@ fun (mut p Parser) anon_fun() !ast.AnonFun{
 	typ := p.table.find_or_register_fun(param_types, return_type, true)
 	stmts := p.parse_block()!
 	return ast.AnonFun{
-		decl = ast.FunDecl{
+		decl = p.pool.add_stmt(ast.FunDecl{
 			name = '_anon_${p.file_uid}_${p.lexer.offset()}'
 			params = params
 			return_type = return_type
 			stmts = stmts
-		}
+		})
 		typ = typ
 		pos = pos
 	}
