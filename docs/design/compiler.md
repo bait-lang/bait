@@ -73,8 +73,11 @@ children by integer handles instead of embedding them.
 > `CallExpr.left`, `CallArg.expr`, `ArrayInit.exprs/length_expr/cap_expr`, `MapInit.keys/vals`,
 > `StructInitField.expr`, `StringInterLiteral.exprs`, `EnumField.expr`, `StructField.expr`,
 > `AssertStmt.expr`, `AssignStmt.left/right`, `ExprStmt.expr`, `ReturnStmt.expr`, `ConstDecl.expr`,
-> `StaticDecl.expr`, `ForLoop.cond`, `ForClassicLoop.cond`, `ForInLoop.expr/idxvar` and `IfBranch.cond`.
-> `ParExpr.expr` is the reference conversion, all other child fields still embed `Expr` / `Stmt` values.
+> `StaticDecl.expr`, `ForLoop.cond`, `ForClassicLoop.cond`, `ForInLoop.expr/idxvar`, `IfBranch.cond`,
+> all statement lists (`Block`, `ForLoop`, `ForClassicLoop`, `ForInLoop`, `FunDecl`, `IfBranch`, `OrBlock`,
+> `File`: `stmts []StmtId`) and `ForClassicLoop.init/inc`.
+> `ParExpr.expr` is the reference conversion. Still embedded: `AnonFun.decl`, `InterfaceDecl.methods`,
+> `File.generic_funs` (`FunDecl` values) and `ForInLoop.valvar`.
 
 ### Pool layout
 Defined in `lib/bait/ast/pool.bt`:
@@ -118,7 +121,7 @@ Every stage holds the same reference in a field `pool &ast.Pool`:
 | Checker | `Checker.pool` (builder: `pool = b.parser.pool`) |
 | Transformer, `gen_test_main` | `Transformer.pool` |
 | gen/js, gen/c | `gen(files, table, pool, prefs)` → `Gen.pool` |
-| cli/tools/ast | uses `p.pool` of its parser and prints `exprs` after the file |
+| cli/tools/ast | uses `p.pool` of its parser and prints `exprs` and `stmts` after the file |
 
 Free functions that need to look at children take the pool as first parameter
 (`ast.is_lvalue(pool, expr)`, `expr.repr(pool)`) or become methods of the stage
@@ -213,6 +216,22 @@ call that may append (facts 4, 5).
 
 **Absent child that was a value.** `RangeExpr.low/high` use an `ast.Void` node for an omitted bound, so
 the parser adds `ast.Void{}` to the pool and consumers test `pool.expr(id) is ast.Void`, not `NO_EXPR`.
+
+**Statement lists.** The parser adds every statement of a list right after parsing it
+(`stmts.push(p.pool.add_stmt(p.stmt()!))`, see `parse_block`). Walkers iterate the ids:
+- checker: `c.stmts(ids)` / `c.stmt_id(id)` (read-modify, like `expr_id`). The last statement of a value
+  block is read with `mut last := c.pool.stmt(ids.last())`, checked through it and then matched.
+- transformer: `t.stmts(ids)` transforms every element in place with `t.stmt_id(id)` (`set_stmt` of the
+  returned node). Where the old code discarded the result (`ForClassicLoop.init/inc`), read into a `mut`
+  local and keep `_ = t.stmt(mut s)`.
+- gens: `g.stmt(g.pool.stmt(id))`; free functions that look at statements become `Gen` methods
+  (`branch_type`).
+Inserting or appending a statement adds it first (`node.stmts.insert(0, t.pool.add_stmt(decl))`),
+replacing one element stores a new handle (`node.or_block.stmts[i] = t.pool.add_stmt(...)`). New nodes that
+contain a list build it from ids (`stmts = [t.pool.add_stmt(node)]`); a struct node is added *after* its
+list is complete (lifted default functions, `gen_test_main`). Modify the list through the smartcast `mut`
+node (fact 6), never through a local copy of the array (fact 5). Copies of a `FunDecl` (`File.generic_funs`)
+share the statement ids with the original, which matches the old behaviour of sharing the boxed statements.
 
 **Statement helpers that look at children.** `Stmt.pos(pool)` takes the pool (an `ExprStmt` has no own
 position). A bare `return` stores an `ast.Void{}` node (not `NO_EXPR`), the `else` branch of an `IfBranch`

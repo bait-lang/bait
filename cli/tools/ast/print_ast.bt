@@ -49,4 +49,7 @@ fun main() {
 	for i := 1; i < p.pool.exprs.length; i += 1 {
 		println('expr ${i}: ${p.pool.exprs[i]}')
 	}
+	for i := 1; i < p.pool.stmts.length; i += 1 {
+		println('stmt ${i}: ${p.pool.stmts[i]}')
+	}
 }

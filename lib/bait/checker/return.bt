@@ -45,9 +45,9 @@ fun (mut c Checker) return_stmt(mut node ast.ReturnStmt) {
 }
 
 // Check all statements in a block where the last one should return a value
-fun (mut c Checker) stmts_with_return(mut stmts []ast.Stmt, expected ast.Type) ast.Type {
+fun (mut c Checker) stmts_with_return(stmts []ast.StmtId, expected ast.Type) ast.Type {
 	for i := 0; i < stmts.length - 1; i += 1 {
-		c.stmt(mut stmts[i])
+		c.stmt_id(stmts[i])
 	}
 
 	if stmts.length == 0 {
@@ -58,7 +58,7 @@ fun (mut c Checker) stmts_with_return(mut stmts []ast.Stmt, expected ast.Type) a
 	c.expecting_expr = true
 
 	c.expected_type = expected
-	mut last := stmts[stmts.length - 1]
+	mut last := c.pool.stmt(stmts[stmts.length - 1])
 	c.stmt(mut last)
 
 	c.expecting_expr = was_expecting_expr
@@ -82,8 +82,9 @@ fun (c Checker) stmt_returns (stmt ast.Stmt) bool {
 	return false
 }
 
-fun (c Checker) has_toplevel_return(stmts []ast.Stmt) bool {
-	for stmt in stmts {
+fun (c Checker) has_toplevel_return(stmts []ast.StmtId) bool {
+	for id in stmts {
+		stmt := c.pool.stmt(id)
 		if stmt is ast.ReturnStmt {
 			return true
 		}

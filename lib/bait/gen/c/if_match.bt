@@ -47,11 +47,11 @@ fun (mut g Gen) if_match(node ast.IfMatch) {
 				g.writeln(branch_cut)
 			}
 
-			if branch_type(b) == ast.VOID_TYPE {
+			if g.branch_type(b) == ast.VOID_TYPE {
 				// No value, e.g. a @noreturn call
 				g.writeln('\t${last_line_cut};')
 			} else {
-				value := g.sum_cast_str(last_line_cut, branch_type(b), node.typ)
+				value := g.sum_cast_str(last_line_cut, g.branch_type(b), node.typ)
 				g.writeln('\t${tmp} = ${value};')
 			}
 		}
@@ -65,8 +65,8 @@ fun (mut g Gen) if_match(node ast.IfMatch) {
 	}
 }
 
-fun branch_type(branch ast.IfBranch) ast.Type {
-	last := branch.stmts.last()
+fun (g Gen) branch_type(branch ast.IfBranch) ast.Type {
+	last := g.pool.stmt(branch.stmts.last())
 	return match last {
 		ast.ExprStmt { last.typ }
 		ast.IfMatch { last.typ }

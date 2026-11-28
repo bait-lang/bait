@@ -44,9 +44,9 @@ fun (mut p Parser) for_classic_loop(label string, pos token.Pos) !ast.ForClassic
 
 	return ast.ForClassicLoop{
 		label = label
-		init = init
+		init = p.pool.add_stmt(init)
 		cond = p.pool.add_expr(cond)
-		inc = inc
+		inc = p.pool.add_stmt(inc)
 		stmts = stmts
 		pos = pos
 	}

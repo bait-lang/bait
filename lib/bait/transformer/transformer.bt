@@ -12,7 +12,7 @@ pub struct Transformer {
 	gen_ctx &context.GenContext
 	mut path string
 	mut pkg string
-	mut default_funs []ast.Stmt // Functions lifted from struct field defaults
+	mut default_funs []ast.StmtId // Functions lifted from struct field defaults
 }
 
 pub fun (mut t Transformer) transform_files(mut files []ast.File) {
@@ -20,10 +20,10 @@ pub fun (mut t Transformer) transform_files(mut files []ast.File) {
 		t.path = file.path
 		t.pkg = file.pkg_name
 
-		t.stmts(mut file.stmts)
+		t.stmts(file.stmts)
 
 		file.stmts.push_many(t.default_funs)
-		t.default_funs = []ast.Stmt
+		t.default_funs = []ast.StmtId
 	}
 
 	if t.prefs.is_test {
@@ -31,22 +31,23 @@ pub fun (mut t Transformer) transform_files(mut files []ast.File) {
 	}
 }
 
-pub fun (mut t Transformer) stmts(mut stmts []ast.Stmt) {
-	// TODO js: fix crash with InvalidExpr
-	// for mut stmt in stmts {
-	// 	stmt = t.stmt(mut stmt)
-	// }
-
-	for i := 0; i < stmts.length; i += 1 {
-		stmts[i] = t.stmt(mut stmts[i])
+pub fun (mut t Transformer) stmts(stmts []ast.StmtId) {
+	for id in stmts {
+		t.stmt_id(id)
 	}
+}
+
+// Transform the statement stored at `id` and store the result back in place
+fun (mut t Transformer) stmt_id(id ast.StmtId) {
+	mut stmt := t.pool.stmt(id)
+	t.pool.set_stmt(id, t.stmt(mut stmt))
 }
 
 fun (mut t Transformer) stmt(mut stmt ast.Stmt) ast.Stmt {
 	match stmt {
 		ast.AssertStmt { return t.assert_stmt(mut stmt) }
 		ast.AssignStmt { return t.assign_stmt(mut stmt) }
-		ast.Block { t.stmts(mut stmt.stmts) }
+		ast.Block { t.stmts(stmt.stmts) }
 		ast.ConstDecl { return t.const_decl(stmt) }
 		ast.ExprStmt { t.expr_id(stmt.expr) }
 		ast.EnumDecl {}
@@ -120,7 +121,7 @@ fun (mut t Transformer) assert_stmt(mut node ast.AssertStmt) ast.Stmt {
 						right = t.pool.add_expr(ast.ParExpr{ expr = node.expr })
 					})
 					stmts = [
-						ast.ExprStmt{
+						t.pool.add_stmt(ast.ExprStmt{
 							expr = t.pool.add_expr(ast.CallExpr{
 								name = "panic"
 								args = [
@@ -129,7 +130,7 @@ fun (mut t Transformer) assert_stmt(mut node ast.AssertStmt) ast.Stmt {
 									}
 								]
 							})
-						} as ast.Stmt
+						})
 					]
 				}
 			]
@@ -159,7 +160,7 @@ fun (mut t Transformer) assign_stmt(mut node ast.AssignStmt) ast.Stmt {
 	if t.prefs.backend == .c and t.pool.expr(node.left) is ast.BlankIdent {
 		node.op = .decl_assign
 		return ast.Block{
-			stmts = [node as ast.Stmt]
+			stmts = [t.pool.add_stmt(node)]
 		}
 	}
 
@@ -180,8 +181,11 @@ fun (mut t Transformer) for_loop(mut node ast.ForLoop) {
 
 // FIXME for all this file: args must be marked mut (missing error)
 fun (mut t Transformer) for_classic_loop(mut node ast.ForClassicLoop) {
-	_ = t.stmt(node.init)
-	_ = t.stmt(node.inc)
+	// The results are discarded, init and inc are kept as they are
+	mut init := t.pool.stmt(node.init)
+	_ = t.stmt(mut init)
+	mut inc := t.pool.stmt(node.inc)
+	_ = t.stmt(mut inc)
 	t.stmts(node.stmts)
 }
 
@@ -196,8 +200,8 @@ fun (mut t Transformer) for_in_loop(mut node ast.ForInLoop) ast.ForInLoop {
 			left = node.expr
 			index = node.idxvar
 		})
-	} as ast.Stmt
-	node.stmts.insert(0, val_decl)
+	}
+	node.stmts.insert(0, t.pool.add_stmt(val_decl))
 
 	t.stmts(node.stmts)
 
@@ -245,15 +249,15 @@ fun (mut t Transformer) call_expr(mut node ast.CallExpr) {
 				expr = t.pool.add_expr(ast.Ident{ name = node.or_block.uid })
 				field_name = "msg"
 			})
-		} as ast.Stmt
-		node.or_block.stmts.insert(0, err_decl)
+		}
+		node.or_block.stmts.insert(0, t.pool.add_stmt(err_decl))
 
 		// Last line: Set Result data
 		//   `_t12.data = <expr>`
-		last := node.or_block.stmts.last()
+		last := t.pool.stmt(node.or_block.stmts.last())
 		if last is ast.ExprStmt and last.typ != ast.VOID_TYPE {
 			idx := node.or_block.stmts.length - 1
-			node.or_block.stmts[idx] = ast.AssignStmt{
+			node.or_block.stmts[idx] = t.pool.add_stmt(ast.AssignStmt{
 				op = .assign
 				left_type = node.return_type
 				right_type = last.typ
@@ -262,7 +266,7 @@ fun (mut t Transformer) call_expr(mut node ast.CallExpr) {
 					field_name = "data"
 				})
 				right = last.expr
-			}
+			})
 		}
 
 		t.stmts(node.or_block.stmts)
@@ -286,14 +290,14 @@ fun (mut t Transformer) struct_decl(mut node ast.StructDecl) {
 			name = name
 			return_type = field.expr_type
 			stmts = [
-				ast.ReturnStmt{
+				t.pool.add_stmt(ast.ReturnStmt{
 					expr = field.expr
 					typ = field.expr_type
-				} as ast.Stmt
+				})
 			]
 		}
-		t.stmts(mut decl.stmts)
-		t.default_funs.push(decl)
+		t.stmts(decl.stmts)
+		t.default_funs.push(t.pool.add_stmt(decl))
 
 		field.expr = t.pool.add_expr(ast.CallExpr{
 			pkg = if t.pkg == 'main' or t.pkg == 'builtin' { '' } else { t.pkg }

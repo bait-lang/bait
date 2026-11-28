@@ -5,11 +5,11 @@ package c
 import bait.ast
 import bait.errors
 
-fun (mut g Gen) stmts(stmts []ast.Stmt) {
+fun (mut g Gen) stmts(stmts []ast.StmtId) {
 	g.save_stmt_offset()
 	g.indent += 1
-	for stmt in stmts {
-		g.stmt(stmt)
+	for id in stmts {
+		g.stmt(g.pool.stmt(id))
 	}
 	g.indent -= 1
 }
@@ -197,11 +197,11 @@ fun (mut g Gen) for_classic_loop(node ast.ForClassicLoop) {
 	}
 	g.is_for_loop_head = true
 	g.write('for (')
-	g.stmt(node.init)
+	g.stmt(g.pool.stmt(node.init))
 	g.write('; ')
 	g.expr(g.pool.expr(node.cond))
 	g.write('; ')
-	g.stmt(node.inc)
+	g.stmt(g.pool.stmt(node.inc))
 	g.writeln(') {')
 	g.is_for_loop_head = false
 	g.stmts(node.stmts)

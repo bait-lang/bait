@@ -6,10 +6,16 @@ import bait.ast
 import bait.context
 import bait.token
 
-fun (mut c Checker) stmts(mut stmts []ast.Stmt){
-	for mut stmt in stmts{
-		c.stmt(mut stmt)
+fun (mut c Checker) stmts(stmts []ast.StmtId){
+	for id in stmts{
+		c.stmt_id(id)
 	}
+}
+
+// Check the statement stored at `id` (read-modify pattern in one call)
+fun (mut c Checker) stmt_id(id ast.StmtId){
+	mut stmt := c.pool.stmt(id)
+	c.stmt(mut stmt)
 }
 
 fun (mut c Checker) stmt(mut stmt ast.Stmt){
@@ -50,7 +56,7 @@ fun (mut c Checker) assert_stmt(mut node ast.AssertStmt){
 
 fun (mut c Checker) block(mut node ast.Block){
 	c.open_scope()
-	c.stmts(mut node.stmts)
+	c.stmts(node.stmts)
 	c.close_scope()
 }
 
@@ -160,9 +166,9 @@ fun (mut c Checker) for_loop(mut node ast.ForLoop) {
 fun (mut c Checker) for_classic_loop(mut node ast.ForClassicLoop) {
 	c.open_scope()
 	c.register_label(node.label, node.pos)
-	c.stmt(node.init)
+	c.stmt_id(node.init)
 	_ = c.expr_id(node.cond)
-	c.stmt(node.inc)
+	c.stmt_id(node.inc)
 	loop_safe := c.is_loop
 	c.is_loop = true
 	c.stmts(node.stmts)

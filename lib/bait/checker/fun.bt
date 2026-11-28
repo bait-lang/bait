@@ -101,11 +101,11 @@ fun (mut c Checker) fun_instance(mut node ast.FunDecl) {
 
 	// Void result: add default return for the generated code to work
 	if ret_sym.kind == .result and ret_sym.parent == ast.VOID_TYPE and not has_top_return {
-		node.stmts.push(ast.ReturnStmt{
+		node.stmts.push(c.pool.add_stmt(ast.ReturnStmt{
 			expr = c.pool.add_expr(ast.StructInit{
 				name = 'Result'
 			})
-		})
+		}))
 	}
 
 	c.cur_fun = ast.FunDecl{
@@ -158,8 +158,9 @@ fun (mut c Checker) testing_fun_checks(node ast.FunDecl) {
 	}
 }
 
-fun (mut c Checker) check_main_fun(stmts []ast.Stmt) {
-	for stmt in stmts {
+fun (mut c Checker) check_main_fun(stmts []ast.StmtId) {
+	for id in stmts {
+		stmt := c.pool.stmt(id)
 		if stmt is ast.FunDecl and stmt.is_main() {
 			c.has_main_fun = true
 		}

@@ -148,7 +148,8 @@ fun (mut g Gen) type_def(sym &ast.TypeSymbol) {
 // Enum definitions are written from their declarations, because `ast.EnumInfo` only stores the names of the values.
 fun (mut g Gen) write_enum_types(files []ast.File) {
 	for file in files {
-		for stmt in file.stmts {
+		for id in file.stmts {
+			stmt := g.pool.stmt(id)
 			if stmt is ast.EnumDecl {
 				g.write_enum(stmt)
 			}

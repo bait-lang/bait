@@ -95,10 +95,10 @@ pub fun (mut p Parser) parse_result() !ast.File {
 
 	imports := p.import_stmts()!
 
-	mut stmts := []ast.Stmt
+	mut stmts := []ast.StmtId
 	for p.tok != .eof {
 		p.parse_attributes()!
-		stmts.push(p.toplevel_stmt()!)
+		stmts.push(p.pool.add_stmt(p.toplevel_stmt()!))
 	}
 
 	return ast.File{
@@ -164,11 +164,11 @@ fun (mut p Parser) parse_attributes() ! {
 	}
 }
 
-fun (mut p Parser) parse_block() ![]ast.Stmt {
+fun (mut p Parser) parse_block() ![]ast.StmtId {
 	p.check(.lcur)!
-	mut stmts := []ast.Stmt
+	mut stmts := []ast.StmtId
 	for p.tok != .rcur and p.tok != .eof {
-		stmts.push(p.stmt()!)
+		stmts.push(p.pool.add_stmt(p.stmt()!))
 	}
 	p.check(.rcur)!
 	return stmts

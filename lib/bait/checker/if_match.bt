@@ -97,7 +97,7 @@ fun (mut c Checker) if_match(mut node ast.IfMatch) ast.Type {
 				continue
 			}
 
-			last := branch.stmts.last()
+			last := c.pool.stmt(branch.stmts.last())
 			if c.is_noreturn(last) {
 				continue
 			}

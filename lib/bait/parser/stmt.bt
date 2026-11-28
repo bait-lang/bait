@@ -51,9 +51,9 @@ fun (mut p Parser) script_mode_main() !ast.FunDecl {
 		p.warn('declare the main function or use the --script option')
 	}
 
-	mut stmts := []ast.Stmt
+	mut stmts := []ast.StmtId
 	for p.tok != .eof {
-		stmts.push(p.stmt()!)
+		stmts.push(p.pool.add_stmt(p.stmt()!))
 	}
 
 	mut node := ast.FunDecl{
