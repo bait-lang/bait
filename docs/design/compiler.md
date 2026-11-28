@@ -71,7 +71,9 @@ children by integer handles instead of embedding them.
 > Migration in progress: migrated fields are `ParExpr.expr`, `PrefixExpr.right`, `InfixExpr.left/right`,
 > `AsCast.expr`, `TypeOf.expr`, `SelectorExpr.expr`, `IndexExpr.left/index`, `RangeExpr.low/high`,
 > `CallExpr.left`, `CallArg.expr`, `ArrayInit.exprs/length_expr/cap_expr`, `MapInit.keys/vals`,
-> `StructInitField.expr`, `StringInterLiteral.exprs`, `EnumField.expr` and `StructField.expr`.
+> `StructInitField.expr`, `StringInterLiteral.exprs`, `EnumField.expr`, `StructField.expr`,
+> `AssertStmt.expr`, `AssignStmt.left/right`, `ExprStmt.expr`, `ReturnStmt.expr`, `ConstDecl.expr`,
+> `StaticDecl.expr`, `ForLoop.cond`, `ForClassicLoop.cond`, `ForInLoop.expr/idxvar` and `IfBranch.cond`.
 > `ParExpr.expr` is the reference conversion, all other child fields still embed `Expr` / `Stmt` values.
 
 ### Pool layout
@@ -211,6 +213,13 @@ call that may append (facts 4, 5).
 
 **Absent child that was a value.** `RangeExpr.low/high` use an `ast.Void` node for an omitted bound, so
 the parser adds `ast.Void{}` to the pool and consumers test `pool.expr(id) is ast.Void`, not `NO_EXPR`.
+
+**Statement helpers that look at children.** `Stmt.pos(pool)` takes the pool (an `ExprStmt` has no own
+position). A bare `return` stores an `ast.Void{}` node (not `NO_EXPR`), the `else` branch of an `IfBranch`
+and a `ConstDecl` without value (FFI) store `NO_EXPR`. When the transformer must keep discarding the
+result of `t.expr(...)` (`if_match` conditions, `return_stmt`), read the node into a `mut` local first.
+When a new node needs the *same* child as an existing field but the field is transformed in place
+afterwards (JS `/=` rewrite), give the new node its own handle: `t.pool.add_expr(t.pool.expr(id))`.
 
 **Child needs a modified copy of a node.** To change a field of a pooled node in the checker, mutate
 the smartcast of a `mut` local (`mut e := c.pool.expr(id); if e is ast.IndexExpr { e.is_selector = true }`);

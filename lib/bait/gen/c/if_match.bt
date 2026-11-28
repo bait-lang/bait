@@ -29,7 +29,7 @@ fun (mut g Gen) if_match(node ast.IfMatch) {
 			g.writeln('{')
 		} else {
 			g.write('if (')
-			g.expr(b.cond)
+			g.expr(g.pool.expr(b.cond))
 			g.writeln(') {')
 		}
 

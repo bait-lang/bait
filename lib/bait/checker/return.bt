@@ -6,7 +6,7 @@ import bait.ast
 
 fun (mut c Checker) return_stmt(mut node ast.ReturnStmt) {
 	c.expected_type = c.table.unwrap_result(c.cur_fun.return_type)
-	expr_type := c.expr(node.expr)
+	expr_type := c.expr_id(node.expr)
 	node.typ = expr_type
 
 	if not c.check_types(expr_type, c.cur_fun.return_type) {
@@ -36,11 +36,11 @@ fun (mut c Checker) return_stmt(mut node ast.ReturnStmt) {
 		if expr_type != ast.VOID_TYPE {
 			res_expr.fields = [ast.StructInitField{
 				name = 'data'
-				expr = c.pool.add_expr(node.expr)
+				expr = node.expr
 			}]
 		}
 
-		node.expr = res_expr
+		node.expr = c.pool.add_expr(res_expr)
 	}
 }
 
@@ -82,13 +82,13 @@ fun (c Checker) stmt_returns (stmt ast.Stmt) bool {
 	return false
 }
 
-fun has_toplevel_return(stmts []ast.Stmt) bool {
+fun (c Checker) has_toplevel_return(stmts []ast.Stmt) bool {
 	for stmt in stmts {
 		if stmt is ast.ReturnStmt {
 			return true
 		}
 
-		if is_noreturn(stmt) {
+		if c.is_noreturn(stmt) {
 			return true
 		}
 	}
@@ -96,9 +96,9 @@ fun has_toplevel_return(stmts []ast.Stmt) bool {
 	return false
 }
 
-fun is_noreturn(stmt ast.Stmt) bool {
+fun (c Checker) is_noreturn(stmt ast.Stmt) bool {
 	if stmt is ast.ExprStmt {
-		expr := stmt.expr
+		expr := c.pool.expr(stmt.expr)
 		return match expr {
 			ast.CallExpr { expr.noreturn }
 			else { false }

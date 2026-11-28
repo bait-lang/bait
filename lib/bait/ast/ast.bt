@@ -10,7 +10,7 @@ type Stmt := AssertStmt | AssignStmt | Block | ConstDecl | EnumDecl | ExprStmt |
 type Expr := AnonFun | ArrayInit | AsCast | BlankIdent | BoolLiteral | CallExpr | CharLiteral | ComptimeVar | EnumVal | FloatLiteral | HashExpr | Ident | IfMatch | IndexExpr | InfixExpr | IntegerLiteral | MapInit | ParExpr | PrefixExpr | RangeExpr | SelectorExpr | StringLiteral | StringInterLiteral | StructInit | TmpVar | TypeOf | Void | InvalidExpr
 
 pub struct AssertStmt {
-	global expr Expr
+	global expr ExprId
 	pub pos token.Pos
 }
 
@@ -18,8 +18,8 @@ pub struct AssignStmt {
 	global left_type Type
 	global right_type Type
 	global op token.Token
-	global left Expr
-	global right Expr
+	global left ExprId
+	global right ExprId
 	pub pos token.Pos
 }
 
@@ -30,7 +30,7 @@ pub struct Block {
 
 pub struct ConstDecl {
 	pub name string
-	global expr Expr := InvalidExpr{}
+	global expr ExprId
 	pub pos token.Pos
 	pub lang Language
 	global typ Type
@@ -50,13 +50,13 @@ pub struct EnumField {
 }
 
 pub struct ExprStmt {
-	global expr Expr
+	global expr ExprId
 	global typ Type
 }
 
 pub struct ForLoop {
 	pub label string
-	global cond Expr
+	global cond ExprId
 	global stmts []Stmt
 	pub pos token.Pos
 }
@@ -64,7 +64,7 @@ pub struct ForLoop {
 pub struct ForClassicLoop {
 	pub label string
 	global init Stmt
-	global cond Expr
+	global cond ExprId
 	global inc Stmt
 	global stmts []Stmt
 	pub pos token.Pos
@@ -74,9 +74,9 @@ pub struct ForInLoop {
 	global expr_type Type
 	global val_type Type
 	pub label string
-	pub idxvar Expr // TmpVar | Ident
+	pub idxvar ExprId // TmpVar | Ident
 	pub valvar Ident
-	global expr Expr
+	global expr ExprId
 	global stmts []Stmt
 	pub pos token.Pos
 }
@@ -140,7 +140,7 @@ pub struct LoopControlStmt {
 pub struct StaticDecl {
 	global typ Type
 	pub name string
-	global expr Expr
+	global expr ExprId
 	pub pos token.Pos
 }
 
@@ -154,7 +154,7 @@ pub struct InterfaceDecl {
 }
 
 pub struct ReturnStmt {
-	global expr Expr
+	global expr ExprId
 	global typ Type
 	pub pos token.Pos
 }
@@ -338,7 +338,7 @@ pub struct IfMatch {
 }
 
 pub struct IfBranch {
-	global cond Expr
+	global cond ExprId
 	global stmts []Stmt
 	pub pos token.Pos
 }

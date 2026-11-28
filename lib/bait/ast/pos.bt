@@ -38,14 +38,14 @@ pub fun (e Expr) pos() token.Pos {
 }
 
 // Source position of a statement. Variants without a position return the default pos
-pub fun (s Stmt) pos() token.Pos {
+pub fun (s Stmt) pos(pool &Pool) token.Pos {
 	return match s {
 		AssertStmt { s.pos }
 		AssignStmt { s.pos }
 		Block { s.pos }
 		ConstDecl { s.pos }
 		EnumDecl { s.pos }
-		ExprStmt { s.expr.pos() }
+		ExprStmt { pool.expr(s.expr).pos() }
 		ForLoop { s.pos }
 		ForClassicLoop { s.pos }
 		ForInLoop { s.pos }

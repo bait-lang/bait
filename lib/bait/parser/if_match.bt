@@ -27,7 +27,7 @@ fun (mut p Parser) if_match(is_expr bool) !ast.IfMatch {
 				has_else = true
 				stmts := p.parse_block()!
 				branches.push(ast.IfBranch{
-					cond = ast.InvalidExpr{}
+					cond = ast.NO_EXPR
 					stmts = stmts
 					pos = bpos
 				})
@@ -47,7 +47,7 @@ fun (mut p Parser) if_match(is_expr bool) !ast.IfMatch {
 		stmts := p.parse_block()!
 
 		branches.push(ast.IfBranch{
-			cond = cond
+			cond = p.pool.add_expr(cond)
 			stmts = stmts
 			pos = bpos
 		})
@@ -86,7 +86,7 @@ fun (mut p Parser) match_as_if_expr(is_expr bool) !ast.IfMatch {
 			has_else = true
 			stmts := p.parse_block()!
 			branches.push(ast.IfBranch{
-				cond = ast.InvalidExpr{}
+				cond = ast.NO_EXPR
 				stmts = stmts
 				pos = bpos
 			})
@@ -99,7 +99,7 @@ fun (mut p Parser) match_as_if_expr(is_expr bool) !ast.IfMatch {
 		stmts := p.parse_block()!
 
 		branches.push(ast.IfBranch{
-			cond = p.cond_list_to_infix(cond_left, right_conds, bpos)
+			cond = p.pool.add_expr(p.cond_list_to_infix(cond_left, right_conds, bpos))
 			stmts = stmts
 			pos = bpos
 		})

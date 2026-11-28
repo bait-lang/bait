@@ -41,7 +41,7 @@ fun (mut g Gen) if_match(node ast.IfMatch){
 			old_tmp := g.match_cache_tmp
 			g.match_cache_name = cache_name
 			g.match_cache_tmp = cache_tmp
-			g.expr(b.cond)
+			g.expr(g.pool.expr(b.cond))
 			g.match_cache_name = old_name
 			g.match_cache_tmp = old_tmp
 			g.writeln(") {")
@@ -75,11 +75,11 @@ fun (mut g Gen) if_match(node ast.IfMatch){
 
 // The `mut` param or `for mut` value matched by `node`, if it is a box. Otherwise an empty string.
 fun (g Gen) match_ref_var(node ast.IfMatch) string {
-	if not node.is_match or node.branches.length == 0 or not (node.branches[0].cond is ast.InfixExpr) {
+	if not node.is_match or node.branches.length == 0 or not (g.pool.expr(node.branches[0].cond) is ast.InfixExpr) {
 		return ''
 	}
 	// Multiple conditions in a branch are chained with `or`
-	mut cond := node.branches[0].cond as ast.InfixExpr
+	mut cond := g.pool.expr(node.branches[0].cond) as ast.InfixExpr
 	for cond.op == .key_or and g.pool.expr(cond.left) is ast.InfixExpr {
 		cond = g.pool.expr(cond.left) as ast.InfixExpr
 	}

@@ -12,9 +12,9 @@ fun (mut t Transformer) gen_test_main() &ast.File {
 
 	if t.gen_ctx.has_test_begin {
 		test_main.stmts.push(ast.ExprStmt{
-			expr = ast.CallExpr{
+			expr = t.pool.add_expr(ast.CallExpr{
 				name = "testsuite_begin"
-			}
+			})
 		})
 	}
 
@@ -22,50 +22,50 @@ fun (mut t Transformer) gen_test_main() &ast.File {
 	esc_path := t.path.replace("\\", "\\\\")
 	test_main.stmts.push(ast.AssignStmt{
 		op = .assign
-		left = ast.SelectorExpr{
+		left = t.pool.add_expr(ast.SelectorExpr{
 			expr = t.pool.add_expr(ast.Ident{
 				name = "builtin__test_runner"
 			})
 			field_name = "file"
-		}
-		right = ast.StringLiteral{
+		})
+		right = t.pool.add_expr(ast.StringLiteral{
 			val = esc_path
-		}
+		})
 	})
 
 	// `test_runner.fun_name = "main"`
 	for name in t.gen_ctx.test_fun_names {
 		test_main.stmts.push(ast.AssignStmt{
 			op = .assign
-			left = ast.SelectorExpr{
+			left = t.pool.add_expr(ast.SelectorExpr{
 				expr = t.pool.add_expr(ast.Ident{
 					name = "builtin__test_runner"
 				})
 				field_name = "fun_name"
-			}
-			right = ast.StringLiteral{
+			})
+			right = t.pool.add_expr(ast.StringLiteral{
 				val = name
-			}
+			})
 		})
 
 		test_main.stmts.push(ast.ExprStmt{
-			expr = ast.CallExpr{
+			expr = t.pool.add_expr(ast.CallExpr{
 				name = name
-			}
+			})
 		})
 	}
 
 	if t.gen_ctx.has_test_end {
 		test_main.stmts.push(ast.ExprStmt{
-			expr = ast.CallExpr{
+			expr = t.pool.add_expr(ast.CallExpr{
 				name = "testsuite_end"
-			}
+			})
 		})
 	}
 
 	// exit(test_runner.exit_code())
 	test_main.stmts.push(ast.ExprStmt{
-		expr = ast.CallExpr{
+		expr = t.pool.add_expr(ast.CallExpr{
 			name = "exit"
 			args = [
 				ast.CallArg{
@@ -75,7 +75,7 @@ fun (mut t Transformer) gen_test_main() &ast.File {
 					})
 				}
 			]
-		}
+		})
 	})
 	return ast.File{
 		pkg_name = "main"

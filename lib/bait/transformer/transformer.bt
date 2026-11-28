@@ -48,7 +48,7 @@ fun (mut t Transformer) stmt(mut stmt ast.Stmt) ast.Stmt {
 		ast.AssignStmt { return t.assign_stmt(mut stmt) }
 		ast.Block { t.stmts(mut stmt.stmts) }
 		ast.ConstDecl { return t.const_decl(stmt) }
-		ast.ExprStmt { stmt.expr = t.expr(mut stmt.expr) }
+		ast.ExprStmt { t.expr_id(stmt.expr) }
 		ast.EnumDecl {}
 		ast.ForLoop { t.for_loop(mut stmt) }
 		ast.ForClassicLoop { t.for_classic_loop(mut stmt) }
@@ -108,27 +108,27 @@ fun (mut t Transformer) expr_id(id ast.ExprId) {
 }
 
 fun (mut t Transformer) assert_stmt(mut node ast.AssertStmt) ast.Stmt {
-	node.expr = t.expr(mut node.expr)
+	t.expr_id(node.expr)
 
 	if not t.prefs.is_test {
 		// `if !expr { panic("assert failed") }`
 		return ast.IfMatch{
 			branches = [
 				ast.IfBranch{
-					cond = ast.PrefixExpr{
+					cond = t.pool.add_expr(ast.PrefixExpr{
 						op = .key_not
-						right = t.pool.add_expr(ast.ParExpr{ expr = t.pool.add_expr(node.expr) })
-					}
+						right = t.pool.add_expr(ast.ParExpr{ expr = node.expr })
+					})
 					stmts = [
 						ast.ExprStmt{
-							expr = ast.CallExpr{
+							expr = t.pool.add_expr(ast.CallExpr{
 								name = "panic"
 								args = [
 									ast.CallArg{
 										expr = t.pool.add_expr(ast.StringLiteral{ val = "assert failed" })
 									}
 								]
-							}
+							})
 						} as ast.Stmt
 					]
 				}
@@ -143,18 +143,20 @@ fun (mut t Transformer) assign_stmt(mut node ast.AssignStmt) ast.Stmt {
 	// JS: allow for correct integer rounding
 	if t.prefs.backend == .js and node.op == .div_assign {
 		node.op = .assign
-		node.right = ast.InfixExpr{
+		// The infix gets its own handle for the left side, so transforming `node.left` below
+		// does not affect it
+		node.right = t.pool.add_expr(ast.InfixExpr{
 			op = .div
 			left_type = node.left_type
-			left = t.pool.add_expr(node.left)
-			right = t.pool.add_expr(node.right)
-		}
+			left = t.pool.add_expr(t.pool.expr(node.left))
+			right = node.right
+		})
 	}
 
-	node.left = t.expr(node.left)
-	node.right = t.expr(node.right)
+	t.expr_id(node.left)
+	t.expr_id(node.right)
 
-	if t.prefs.backend == .c and node.left is ast.BlankIdent {
+	if t.prefs.backend == .c and t.pool.expr(node.left) is ast.BlankIdent {
 		node.op = .decl_assign
 		return ast.Block{
 			stmts = [node as ast.Stmt]
@@ -188,12 +190,12 @@ fun (mut t Transformer) for_in_loop(mut node ast.ForInLoop) ast.ForInLoop {
 	val_decl := ast.AssignStmt{
 		op = .decl_assign
 		right_type = node.val_type
-		left = node.valvar
-		right = ast.IndexExpr{
+		left = t.pool.add_expr(node.valvar)
+		right = t.pool.add_expr(ast.IndexExpr{
 			left_type = node.expr_type
-			left = t.pool.add_expr(node.expr)
-			index = t.pool.add_expr(node.idxvar)
-		}
+			left = node.expr
+			index = node.idxvar
+		})
 	} as ast.Stmt
 	node.stmts.insert(0, val_decl)
 
@@ -213,13 +215,15 @@ fun (mut t Transformer) fun_decl(mut node ast.FunDecl) ast.Stmt {
 
 fun (mut t Transformer) if_match(mut node ast.IfMatch) {
 	for mut branch in node.branches {
-		_ = t.expr(branch.cond)
+		mut cond := t.pool.expr(branch.cond)
+		_ = t.expr(mut cond)
 		t.stmts(branch.stmts)
 	}
 }
 
 fun (mut t Transformer) return_stmt(mut node ast.ReturnStmt) {
-	_ = t.expr(node.expr)
+	mut expr := t.pool.expr(node.expr)
+	_ = t.expr(mut expr)
 }
 
 fun (mut t Transformer) call_expr(mut node ast.CallExpr) {
@@ -234,13 +238,13 @@ fun (mut t Transformer) call_expr(mut node ast.CallExpr) {
 		//   `err := _t12.msg`
 		err_decl := ast.AssignStmt{
 			op = .decl_assign
-			left = ast.Ident{ name = "err" }
+			left = t.pool.add_expr(ast.Ident{ name = "err" })
 			left_type = ast.STRING_TYPE
 			right_type = ast.STRING_TYPE
-			right = ast.SelectorExpr{
+			right = t.pool.add_expr(ast.SelectorExpr{
 				expr = t.pool.add_expr(ast.Ident{ name = node.or_block.uid })
 				field_name = "msg"
-			}
+			})
 		} as ast.Stmt
 		node.or_block.stmts.insert(0, err_decl)
 
@@ -253,10 +257,10 @@ fun (mut t Transformer) call_expr(mut node ast.CallExpr) {
 				op = .assign
 				left_type = node.return_type
 				right_type = last.typ
-				left = ast.SelectorExpr{
+				left = t.pool.add_expr(ast.SelectorExpr{
 					expr = t.pool.add_expr(ast.Ident{ name = node.or_block.uid })
 					field_name = "data"
-				}
+				})
 				right = last.expr
 			}
 		}
@@ -283,7 +287,7 @@ fun (mut t Transformer) struct_decl(mut node ast.StructDecl) {
 			return_type = field.expr_type
 			stmts = [
 				ast.ReturnStmt{
-					expr = t.pool.expr(field.expr)
+					expr = field.expr
 					typ = field.expr_type
 				} as ast.Stmt
 			]
