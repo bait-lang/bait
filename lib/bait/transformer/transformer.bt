@@ -8,6 +8,7 @@ import bait.preference
 
 pub struct Transformer {
 	prefs preference.Prefs
+	mut pool &ast.Pool
 	gen_ctx &context.GenContext
 	mut path string
 	mut pkg string
@@ -85,7 +86,7 @@ fun (mut t Transformer) expr(mut expr ast.Expr) ast.Expr {
 		ast.InfixExpr { t.infix_expr(mut expr) }
 		ast.IntegerLiteral {}
 		ast.MapInit {}
-		ast.ParExpr { expr.expr = t.expr(mut expr.expr) }
+		ast.ParExpr { t.expr_id(expr.expr) }
 		ast.PrefixExpr {}
 		ast.RangeExpr {}
 		ast.SelectorExpr {}
@@ -100,6 +101,12 @@ fun (mut t Transformer) expr(mut expr ast.Expr) ast.Expr {
 	return expr
 }
 
+// Transform the expression stored at `id` and store the result back in place
+fun (mut t Transformer) expr_id(id ast.ExprId) {
+	mut expr := t.pool.expr(id)
+	t.pool.set_expr(id, t.expr(mut expr))
+}
+
 fun (mut t Transformer) assert_stmt(mut node ast.AssertStmt) ast.Stmt {
 	node.expr = t.expr(mut node.expr)
 
@@ -110,7 +117,7 @@ fun (mut t Transformer) assert_stmt(mut node ast.AssertStmt) ast.Stmt {
 				ast.IfBranch{
 					cond = ast.PrefixExpr{
 						op = .key_not
-						right = ast.ParExpr{ expr = node.expr }
+						right = ast.ParExpr{ expr = t.pool.add_expr(node.expr) }
 					}
 					stmts = [
 						ast.ExprStmt{
@@ -265,7 +272,7 @@ fun (mut t Transformer) struct_decl(mut node ast.StructDecl) {
 	}
 
 	for mut field in node.fields {
-		if not needs_stmts(field.expr) {
+		if not t.needs_stmts(field.expr) {
 			continue
 		}
 
@@ -292,7 +299,7 @@ fun (mut t Transformer) struct_decl(mut node ast.StructDecl) {
 }
 
 // Whether generating `expr` requires statements before the one using it
-fun needs_stmts(expr ast.Expr) bool {
+fun (t Transformer) needs_stmts(expr ast.Expr) bool {
 	if expr is ast.IfMatch {
 		return true
 	}
@@ -301,49 +308,49 @@ fun needs_stmts(expr ast.Expr) bool {
 		if node.or_block.kind != .none {
 			return true
 		}
-		if node.is_method and needs_stmts(node.left) {
+		if node.is_method and t.needs_stmts(node.left) {
 			return true
 		}
 		for arg in node.args {
-			if needs_stmts(arg.expr) {
+			if t.needs_stmts(arg.expr) {
 				return true
 			}
 		}
 		return false
 	}
 	if expr is ast.ArrayInit {
-		return any_needs_stmts((expr as ast.ArrayInit).exprs)
+		return t.any_needs_stmts((expr as ast.ArrayInit).exprs)
 	}
 	if expr is ast.AsCast {
-		return needs_stmts((expr as ast.AsCast).expr)
+		return t.needs_stmts((expr as ast.AsCast).expr)
 	}
 	if expr is ast.IndexExpr {
 		node := expr as ast.IndexExpr
-		return needs_stmts(node.left) or needs_stmts(node.index)
+		return t.needs_stmts(node.left) or t.needs_stmts(node.index)
 	}
 	if expr is ast.InfixExpr {
 		node := expr as ast.InfixExpr
-		return needs_stmts(node.left) or needs_stmts(node.right)
+		return t.needs_stmts(node.left) or t.needs_stmts(node.right)
 	}
 	if expr is ast.MapInit {
 		node := expr as ast.MapInit
-		return any_needs_stmts(node.keys) or any_needs_stmts(node.vals)
+		return t.any_needs_stmts(node.keys) or t.any_needs_stmts(node.vals)
 	}
 	if expr is ast.ParExpr {
-		return needs_stmts((expr as ast.ParExpr).expr)
+		return t.needs_stmts(t.pool.expr((expr as ast.ParExpr).expr))
 	}
 	if expr is ast.PrefixExpr {
-		return needs_stmts((expr as ast.PrefixExpr).right)
+		return t.needs_stmts((expr as ast.PrefixExpr).right)
 	}
 	if expr is ast.SelectorExpr {
-		return needs_stmts((expr as ast.SelectorExpr).expr)
+		return t.needs_stmts((expr as ast.SelectorExpr).expr)
 	}
 	if expr is ast.StringInterLiteral {
-		return any_needs_stmts((expr as ast.StringInterLiteral).exprs)
+		return t.any_needs_stmts((expr as ast.StringInterLiteral).exprs)
 	}
 	if expr is ast.StructInit {
 		for field in (expr as ast.StructInit).fields {
-			if needs_stmts(field.expr) {
+			if t.needs_stmts(field.expr) {
 				return true
 			}
 		}
@@ -351,9 +358,9 @@ fun needs_stmts(expr ast.Expr) bool {
 	return false
 }
 
-fun any_needs_stmts(exprs []ast.Expr) bool {
+fun (t Transformer) any_needs_stmts(exprs []ast.Expr) bool {
 	for expr in exprs {
-		if needs_stmts(expr) {
+		if t.needs_stmts(expr) {
 			return true
 		}
 	}

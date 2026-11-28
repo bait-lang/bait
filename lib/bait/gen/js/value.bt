@@ -151,7 +151,7 @@ fun (mut g Gen) box_expr(expr ast.Expr) {
 		}
 	}
 
-	if not ast.is_lvalue(expr) {
+	if not ast.is_lvalue(g.pool, expr) {
 		// Temporary values, e.g. results of calls, can only be modified by the callee
 		g.write('{ $v: ')
 		g.expr(expr)

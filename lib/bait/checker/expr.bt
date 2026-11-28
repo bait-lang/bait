@@ -276,7 +276,8 @@ fun (mut c Checker) map_init(mut node ast.MapInit) ast.Type {
 }
 
 fun (mut c Checker) par_expr(mut node ast.ParExpr) ast.Type {
-	return c.expr(node.expr)
+	mut expr := c.pool.expr(node.expr)
+	return c.expr(mut expr)
 }
 
 fun (mut c Checker) prefix_expr(mut node ast.PrefixExpr) ast.Type {

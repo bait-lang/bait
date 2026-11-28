@@ -230,7 +230,7 @@ fun (mut g Gen) ref_arg(a ast.CallArg) {
 		}
 	}
 
-	if ast.is_lvalue(a.expr) {
+	if ast.is_lvalue(g.pool, a.expr) {
 		g.write('&')
 		g.expr(a.expr)
 		return
@@ -274,7 +274,7 @@ fun (mut g Gen) gen_array_push_many(node ast.CallExpr) {
 		g.write('&')
 	}
 	g.expr(node.left)
-	if ast.is_lvalue(node.args[0].expr) {
+	if ast.is_lvalue(g.pool, node.args[0].expr) {
 		g.write(', &')
 		g.expr(node.args[0].expr)
 	} else {

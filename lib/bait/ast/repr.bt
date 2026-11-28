@@ -4,11 +4,11 @@ package ast
 
 // Used for match branch checks
 // TODO complete this or cut it down in size to what really is needed
-pub fun (e Expr) repr() string {
+pub fun (e Expr) repr(p &Pool) string {
 	return match e {
 		AnonFun { 'anon_fun'}
 		ArrayInit { '[]XX' }
-		AsCast { e.expr.repr() + ' as XX' }
+		AsCast { e.expr.repr(p) + ' as XX' }
 		BlankIdent { '_' }
 		BoolLiteral { e.str() }
 		CallExpr{ e.full_name() + '()'}
@@ -19,19 +19,19 @@ pub fun (e Expr) repr() string {
 		HashExpr { '#XX' }
 		Ident { e.full_name() }
 		IfMatch { 'if/match' }
-		IndexExpr { e.left.repr() + '[' + e.index.repr() + ']' }
-		InfixExpr { e.left.repr() + ' ' + e.op.js_repr() + ' ' + e.right.repr() }
+		IndexExpr { e.left.repr(p) + '[' + e.index.repr(p) + ']' }
+		InfixExpr { e.left.repr(p) + ' ' + e.op.js_repr() + ' ' + e.right.repr(p) }
 		IntegerLiteral { e.val }
 		MapInit { 'map[xx]yy'}
-		ParExpr { '(' + e.expr.repr() + ')' }
-		PrefixExpr { e.op.js_repr() + e.right.repr() }
+		ParExpr { '(' + p.expr(e.expr).repr(p) + ')' }
+		PrefixExpr { e.op.js_repr() + e.right.repr(p) }
 		RangeExpr { "range" }
-		SelectorExpr { e.expr.repr() + '.' + e.field_name }
+		SelectorExpr { e.expr.repr(p) + '.' + e.field_name }
 		StringLiteral { e.val }
 		StringInterLiteral { 'string interpolation' }
 		StructInit { e.name + '{..}'}
 		TmpVar { "TmpVar" }
-		TypeOf { 'typeof ' + e.expr.repr() }
+		TypeOf { 'typeof ' + e.expr.repr(p) }
 		Void { 'void' }
 		InvalidExpr { 'InvalidExpr' }
 	}

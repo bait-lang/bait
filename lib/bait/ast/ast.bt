@@ -117,9 +117,9 @@ pub fun (p Param) is_ref() bool {
 }
 
 // Whether `e` denotes a storage location that can be referenced
-pub fun is_lvalue(e Expr) bool {
+pub fun is_lvalue(p &Pool, e Expr) bool {
 	if e is ParExpr {
-		return is_lvalue(e.expr)
+		return is_lvalue(p, p.expr(e.expr))
 	}
 	if e is PrefixExpr {
 		return e.op == .mul
@@ -379,7 +379,7 @@ pub struct MapInit {
 
 // `(expr)`
 pub struct ParExpr {
-	global expr Expr
+	global expr ExprId
 	pub pos token.Pos
 }
 

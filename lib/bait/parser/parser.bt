@@ -29,22 +29,24 @@ pub struct Parser {
 	mut is_for_init bool
 	mut is_struct_possible bool
 	pub mut table &ast.Table
+	pub mut pool &ast.Pool
 	pub mut sema_ctx &context.SemanticContext
 	pub mut lexer lexer.Lexer
 	pub mut infos []errors.Message
 	pub mut warnings []errors.Message
 }
 
-pub fun new(table &ast.Table, sema_ctx &context.SemanticContext, pref preference.Prefs) Parser {
+pub fun new(table &ast.Table, pool &ast.Pool, sema_ctx &context.SemanticContext, pref preference.Prefs) Parser {
 	return Parser{
 		table = table
+		pool = pool
 		sema_ctx = sema_ctx
 		pref = pref
 	}
 }
 
 pub fun new_default() Parser {
-	return new(ast.new_table(), &context.SemanticContext{}, preference.Prefs{})
+	return new(ast.new_table(), ast.new_pool(), &context.SemanticContext{}, preference.Prefs{})
 }
 
 pub fun (mut p Parser) init(text string, path string, expected_pkg string) {

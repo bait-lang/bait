@@ -425,7 +425,7 @@ fun (mut p Parser) par_expr() !ast.ParExpr {
 	expr := p.expr(.lowest)!
 	p.check(.rpar)!
 	return ast.ParExpr{
-		expr = expr
+		expr = p.pool.add_expr(expr)
 		pos = pos
 	}
 }

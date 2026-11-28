@@ -76,7 +76,7 @@ fun (mut g Gen) assert_side_src(node ast.Expr) {
 		g.assert_side_src(node.right)
 	} else if node is ast.ParExpr {
 		g.write('(')
-		g.assert_side_src(node.expr)
+		g.assert_side_src(g.pool.expr(node.expr))
 		g.write(')')
 	} else if node is ast.AsCast {
 		g.write('(')

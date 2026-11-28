@@ -10,6 +10,7 @@ import bait.errors
 struct Gen {
 	pref preference.Prefs
 	mut table &ast.Table
+	mut pool &ast.Pool
 	mut path string
 	mut pkg string
 	mut main_inits_out strings.Builder
@@ -51,10 +52,11 @@ struct Gen {
 	mut baithash string
 }
 
-pub fun gen(files []ast.File, table &ast.Table, pref preference.Prefs) string {
+pub fun gen(files []ast.File, table &ast.Table, pool &ast.Pool, pref preference.Prefs) string {
 	mut g := Gen{
 		pref = pref
 		table = table
+		pool = pool
 		indent = -1
 		empty_line = true
 		main_inits_out = strings.new_builder(100)
