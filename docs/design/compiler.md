@@ -204,6 +204,13 @@ assign the parameter itself (`expr = ...`).
   there, and every occurrence id is replaced by an `Ident` of `IfMatch.subject_var`. The gens evaluate
   `subject` once into that variable (typed with `IfMatch.subject_type` from the checker) after a
   `save_stmt_offset()`, so statements of the subject (or-blocks) are emitted right before it.
+  The walk is exhaustive: `Transformer.expr`/`stmt` visit every `ExprId`/`StmtId` child of every
+  variant exactly once (`t.expr_id` skips `NO_EXPR`), otherwise lowerings in that position are silently
+  lost. When adding a child field, add it to the walk. A for-in container that is not trivially pure is
+  transformed once and bound to a variable: the loop becomes `Block{ _fiN := container; for .. in _fiN }`,
+  because the gens read the container in the loop head and in every iteration's value declaration.
+  That value declaration (`val := container[i]`) is inserted after the body is transformed and is not
+  walked itself, since it shares the container id.
 
 **Lists of handles.** `[]ExprId` fields are read element-wise through the pool. Replacing an element
 stores a new handle in the list (`node.exprs[i] = c.pool.add_expr(...)`); transforming one in place uses
@@ -253,11 +260,11 @@ by id, so their `global` fields hold the result of the last check.
 
 **Statement helpers that look at children.** `Stmt.pos(pool)` takes the pool (an `ExprStmt` has no own
 position). A bare `return` stores an `ast.Void{}` node (not `NO_EXPR`), the `else` branch of an `IfBranch`
-and a `ConstDecl` without value (FFI) store `NO_EXPR`. When the transformer must keep discarding the
-result of `t.expr(...)` (`if_match` conditions, `return_stmt`), read the node into a `mut` local first.
+and a `ConstDecl` without value (FFI) store `NO_EXPR`.
 `t.pool.add_expr(t.pool.expr(id))` creates a new id that still shares the boxed node (fact 1): only a
 later *replacement* of the old id is not seen through the new one, in-place field writes are. The JS `/=`
-rewrite relies on this only for assignable expressions, which the transformer does not change.
+rewrite shares the left node this way; it transforms both sides first and builds the infix afterwards, so
+the shared node is not walked twice.
 
 **Child needs a modified copy of a node.** To change a field of a pooled node in the checker, mutate
 the smartcast of a `mut` local (`mut e := c.pool.expr(id); if e is ast.IndexExpr { e.is_selector = true }`);

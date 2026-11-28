@@ -14,6 +14,7 @@ pub struct Transformer {
 	mut pkg string
 	mut default_funs []ast.StmtId // Functions lifted from struct field defaults
 	mut match_subjects i32 // Counter for the variables of match subjects
+	mut for_in_containers i32 // Counter for the variables of for-in containers
 }
 
 pub fun (mut t Transformer) transform_files(mut files []ast.File) {
@@ -51,14 +52,18 @@ fun (mut t Transformer) stmt(mut stmt ast.Stmt) ast.Stmt {
 		ast.Block { t.stmts(stmt.stmts) }
 		ast.ConstDecl { return t.const_decl(stmt) }
 		ast.ExprStmt { t.expr_id(stmt.expr) }
-		ast.EnumDecl {}
+		ast.EnumDecl {
+			for field in stmt.fields {
+				t.expr_id(field.expr)
+			}
+		}
 		ast.ForLoop { t.for_loop(mut stmt) }
 		ast.ForClassicLoop { t.for_classic_loop(mut stmt) }
 		ast.ForInLoop { return t.for_in_loop(mut stmt) }
 		ast.FunDecl { return t.fun_decl(mut stmt) }
-		ast.StaticDecl {}
+		ast.StaticDecl { t.expr_id(stmt.expr) }
 		ast.IfMatch { t.if_match(mut stmt)}
-		ast.InterfaceDecl {}
+		ast.InterfaceDecl {} // Methods have no body
 		ast.LoopControlStmt {}
 		ast.ReturnStmt { t.return_stmt(mut stmt) }
 		ast.StructDecl { t.struct_decl(mut stmt) }
@@ -72,8 +77,12 @@ fun (mut t Transformer) stmt(mut stmt ast.Stmt) ast.Stmt {
 fun (mut t Transformer) expr(mut expr ast.Expr) ast.Expr {
 	match expr {
 		ast.AnonFun { t.stmt_id(expr.decl) }
-		ast.ArrayInit {}
-		ast.AsCast {}
+		ast.ArrayInit {
+			t.exprs(expr.exprs)
+			t.expr_id(expr.length_expr)
+			t.expr_id(expr.cap_expr)
+		}
+		ast.AsCast { t.expr_id(expr.expr) }
 		ast.BlankIdent {}
 		ast.BoolLiteral {}
 		ast.CallExpr { t.call_expr(mut expr) }
@@ -87,26 +96,42 @@ fun (mut t Transformer) expr(mut expr ast.Expr) ast.Expr {
 		ast.IndexExpr { return t.index_expr(expr) }
 		ast.InfixExpr { t.infix_expr(mut expr) }
 		ast.IntegerLiteral {}
-		ast.MapInit {}
+		ast.MapInit {
+			t.exprs(expr.keys)
+			t.exprs(expr.vals)
+		}
 		ast.ParExpr { t.expr_id(expr.expr) }
-		ast.PrefixExpr {}
-		ast.RangeExpr {}
-		ast.SelectorExpr {}
+		ast.PrefixExpr { t.expr_id(expr.right) }
+		ast.RangeExpr {
+			t.expr_id(expr.low)
+			t.expr_id(expr.high)
+		}
+		ast.SelectorExpr { t.expr_id(expr.expr) }
 		ast.StringLiteral {}
-		ast.StringInterLiteral {}
+		ast.StringInterLiteral { t.exprs(expr.exprs) }
 		ast.StructInit { t.struct_init(mut expr) }
 		ast.TmpVar {}
-		ast.TypeOf {}
+		ast.TypeOf { t.expr_id(expr.expr) }
 		ast.Void {}
 		ast.InvalidExpr {}
 	}
 	return expr
 }
 
-// Transform the expression stored at `id` and store the result back in place
+// Transform the expression stored at `id` and store the result back in place.
+// An absent child (`ast.NO_EXPR`) is skipped.
 fun (mut t Transformer) expr_id(id ast.ExprId) {
+	if id == ast.NO_EXPR {
+		return
+	}
 	mut expr := t.pool.expr(id)
 	t.pool.set_expr(id, t.expr(mut expr))
+}
+
+fun (mut t Transformer) exprs(ids []ast.ExprId) {
+	for id in ids {
+		t.expr_id(id)
+	}
 }
 
 fun (mut t Transformer) assert_stmt(mut node ast.AssertStmt) ast.Stmt {
@@ -142,11 +167,13 @@ fun (mut t Transformer) assert_stmt(mut node ast.AssertStmt) ast.Stmt {
 }
 
 fun (mut t Transformer) assign_stmt(mut node ast.AssignStmt) ast.Stmt {
+	t.expr_id(node.left)
+	t.expr_id(node.right)
+
 	// JS: allow for correct integer rounding
 	if t.prefs.backend == .js and node.op == .div_assign {
 		node.op = .assign
-		// The infix gets its own handle for the left side, so replacing `node.left` below does not
-		// affect it. Both handles share the node, which is fine since lvalues transform as no-ops
+		// Both sides are transformed already. The infix gets its own handle sharing the left node
 		node.right = t.pool.add_expr(ast.InfixExpr{
 			op = .div
 			left_type = node.left_type
@@ -154,9 +181,6 @@ fun (mut t Transformer) assign_stmt(mut node ast.AssignStmt) ast.Stmt {
 			right = node.right
 		})
 	}
-
-	t.expr_id(node.left)
-	t.expr_id(node.right)
 
 	if t.prefs.backend == .c and t.pool.expr(node.left) is ast.BlankIdent {
 		node.op = .decl_assign
@@ -168,15 +192,17 @@ fun (mut t Transformer) assign_stmt(mut node ast.AssignStmt) ast.Stmt {
 	return node
 }
 
-fun (t Transformer) const_decl(node ast.ConstDecl) ast.Stmt {
+fun (mut t Transformer) const_decl(node ast.ConstDecl) ast.Stmt {
 	if node.lang != .bait {
 		return ast.Void{}
 	}
 
+	t.expr_id(node.expr)
 	return node
 }
 
 fun (mut t Transformer) for_loop(mut node ast.ForLoop) {
+	t.expr_id(node.cond)
 	t.stmts(node.stmts)
 }
 
@@ -185,13 +211,35 @@ fun (mut t Transformer) for_classic_loop(mut node ast.ForClassicLoop) {
 	// The results are discarded, init and inc are kept as they are
 	mut init := t.pool.stmt(node.init)
 	_ = t.stmt(mut init)
+	t.expr_id(node.cond)
 	mut inc := t.pool.stmt(node.inc)
 	_ = t.stmt(mut inc)
 	t.stmts(node.stmts)
 }
 
-fun (mut t Transformer) for_in_loop(mut node ast.ForInLoop) ast.ForInLoop {
-	// `val := container[i]`
+// The gens read the container in the loop head and in the value declaration of every iteration.
+// A container that is not trivially pure is evaluated once into a variable before the loop:
+// `{ _fiN := container; for val in _fiN { ... } }`
+fun (mut t Transformer) for_in_loop(mut node ast.ForInLoop) ast.Stmt {
+	t.expr_id(node.expr)
+	mut container_decl := ast.NO_STMT
+	if not t.is_pure(t.pool.expr(node.expr)) {
+		t.for_in_containers += 1
+		name := '_fi${t.for_in_containers}'
+		container_decl = t.pool.add_stmt(ast.AssignStmt{
+			op = .decl_assign
+			left_type = node.expr_type
+			right_type = node.expr_type
+			left = t.pool.add_expr(ast.Ident{ name = name })
+			right = node.expr
+		})
+		node.expr = t.pool.add_expr(ast.Ident{ name = name })
+	}
+
+	t.stmts(node.stmts)
+
+	// `val := container[i]`, added after the body is transformed: it needs no lowering and
+	// shares the container id
 	val_decl := ast.AssignStmt{
 		op = .decl_assign
 		right_type = node.val_type
@@ -204,8 +252,11 @@ fun (mut t Transformer) for_in_loop(mut node ast.ForInLoop) ast.ForInLoop {
 	}
 	node.stmts.insert(0, t.pool.add_stmt(val_decl))
 
-	t.stmts(node.stmts)
-
+	if container_decl != ast.NO_STMT {
+		return ast.Block{
+			stmts = [container_decl, t.pool.add_stmt(node)]
+		}
+	}
 	return node
 }
 
@@ -224,8 +275,7 @@ fun (mut t Transformer) if_match(mut node ast.IfMatch) {
 	}
 
 	for mut branch in node.branches {
-		mut cond := t.pool.expr(branch.cond)
-		_ = t.expr(mut cond)
+		t.expr_id(branch.cond)
 		t.stmts(branch.stmts)
 	}
 }
@@ -286,13 +336,11 @@ fun (t Transformer) match_subject_ids(id ast.ExprId) []ast.ExprId {
 }
 
 fun (mut t Transformer) return_stmt(mut node ast.ReturnStmt) {
-	mut expr := t.pool.expr(node.expr)
-	_ = t.expr(mut expr)
+	t.expr_id(node.expr)
 }
 
 fun (mut t Transformer) call_expr(mut node ast.CallExpr) {
-	mut left := t.pool.expr(node.left)
-	_ = t.expr(mut left)
+	t.expr_id(node.left)
 	for arg in node.args {
 		t.expr_id(arg.expr)
 	}
@@ -343,9 +391,7 @@ fun (mut t Transformer) struct_decl(mut node ast.StructDecl) {
 	for mut field in node.fields {
 		if not t.needs_stmts(t.pool.expr(field.expr)) {
 			// Still transform the value in place, e.g. the body of an anonymous function
-			if field.expr != ast.NO_EXPR {
-				t.expr_id(field.expr)
-			}
+			t.expr_id(field.expr)
 			continue
 		}
 
@@ -447,6 +493,9 @@ fun (mut t Transformer) struct_init(mut node ast.StructInit) {
 }
 
 fun (mut t Transformer) index_expr(node ast.IndexExpr) ast.Expr {
+	t.expr_id(node.left)
+	t.expr_id(node.index)
+
 	index := t.pool.expr(node.index)
 	if index is ast.RangeExpr {
 		idx := t.range_expr_on_left(index as ast.RangeExpr, node.left)

@@ -1,0 +1,49 @@
+// SPDX-FileCopyrightText: Lukas Neubert <lukas.neubert@proton.me>
+// SPDX-License-Identifier: MIT
+
+struct Wrapper {
+	vals []i32
+}
+
+fun num(fail bool) !i32 {
+	if fail {
+		return error('fail')
+	}
+	return 7
+}
+
+fun wrapper(fail bool) !Wrapper {
+	if fail {
+		return error('fail')
+	}
+	return Wrapper{ vals = [1] }
+}
+
+fun test_or_in_array_literal() {
+	a := [num(false) or { 0 }, num(true) or { err.length }]
+	assert a == [7, 4]
+}
+
+fun test_or_in_map_literal() {
+	m := map{
+		'ok': num(false) or { 0 }
+		'err': num(true) or { 1 }
+	}
+	assert m['ok'] == 7
+	assert m['err'] == 1
+}
+
+fun test_or_in_prefix() {
+	assert -(num(false) or { 0 }) == -7
+	assert -(num(true) or { 2 }) == -2
+}
+
+fun test_or_in_selector() {
+	assert (wrapper(false) or { Wrapper{} }).vals == [1]
+	assert (wrapper(true) or { Wrapper{ vals = [2] } }).vals.length == 1
+}
+
+fun test_or_in_index() {
+	a := [3, 4]
+	assert a[(num(true) or { 1 })] == 4
+}
