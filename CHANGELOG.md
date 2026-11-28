@@ -4,6 +4,11 @@ All notable changes are documented in this file.
 > Bait is currently in an Alpha State (`0.0.x`). Breaking changes may occur at any time.
 
 
+## 0.0.11 - unreleased
+### Compiler internals
+- ast: Store all nodes in one flat pool per compilation and refer to children by id (`ExprId`, `StmtId`)
+
+
 ## 0.0.10 - 2026-11-28
 ### Standard Library
 - builtin:

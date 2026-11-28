@@ -68,15 +68,15 @@ graph TD
 AST nodes are stored in flat arrays of one shared node pool. A node refers to its
 children by integer handles instead of embedding them.
 
-> Migration in progress: migrated fields are `ParExpr.expr`, `PrefixExpr.right`, `InfixExpr.left/right`,
-> `AsCast.expr`, `TypeOf.expr`, `SelectorExpr.expr`, `IndexExpr.left/index`, `RangeExpr.low/high`,
-> `CallExpr.left`, `CallArg.expr`, `ArrayInit.exprs/length_expr/cap_expr`, `MapInit.keys/vals`,
-> `StructInitField.expr`, `StringInterLiteral.exprs`, `EnumField.expr`, `StructField.expr`,
-> `AssertStmt.expr`, `AssignStmt.left/right`, `ExprStmt.expr`, `ReturnStmt.expr`, `ConstDecl.expr`,
-> `StaticDecl.expr`, `ForLoop.cond`, `ForClassicLoop.cond`, `ForInLoop.expr/idxvar`, `IfBranch.cond`,
-> all statement lists (`Block`, `ForLoop`, `ForClassicLoop`, `ForInLoop`, `FunDecl`, `IfBranch`, `OrBlock`,
-> `File`: `stmts []StmtId`), `ForClassicLoop.init/inc`, `AnonFun.decl`, `InterfaceDecl.methods` and
-> `File.generic_funs`. `ParExpr.expr` is the reference conversion. Still embedded: `ForInLoop.valvar`.
+Every child that is an `Expr` or `Stmt` is stored as an id, including nested function declarations
+(`AnonFun.decl`, `InterfaceDecl.methods`) and the checker's generic instances (`File.generic_funs`).
+Deliberate exceptions:
+- `IfMatch` is a variant of both `Expr` and `Stmt`. It is pooled in whichever array its parent refers
+  to, so it needs no special handling; splitting it would duplicate the if/match code in every stage.
+- `ForInLoop.valvar` stays an embedded `Ident`: it is a leaf without children, and the transformer adds
+  a fresh copy (`t.pool.add_expr(node.valvar)`) where the loop value declaration needs it as an `Expr`.
+- `TypeSymbol.methods` and `TypeSymbol.overloads` hold `FunDecl` copies. They are type table data used
+  for signature lookups (`Table.get_method`, `get_overload`); their statement ids are never walked.
 
 ### Pool layout
 Defined in `lib/bait/ast/pool.bt`:
@@ -101,11 +101,10 @@ pub fun (mut p Pool) set_expr(id ExprId, e Expr)      // replace in place
 pub fun (mut p Pool) set_stmt(id StmtId, s Stmt)
 ```
 
-- **Field types:** `Expr` → `ExprId`, `[]Expr` → `[]ExprId`, `Stmt` → `StmtId`, `[]Stmt` → `[]StmtId`.
-- **Sentinels:** index 0 of `exprs` is `InvalidExpr{}`, index 0 of `stmts` is `InvalidStmt{}`.
-  An absent child is `ast.NO_EXPR` / `ast.NO_STMT`. Because ids default to 0, a field that used to be
-  `global expr Expr := InvalidExpr{}` becomes plain `global expr ExprId` (drop the default).
-  Test absence with `node.expr == ast.NO_EXPR`.
+- **Field types:** `ExprId`, `[]ExprId`, `StmtId`, `[]StmtId` (never `Expr`, `Stmt` or a node struct).
+- **Sentinels:** index 0 of `exprs` is `InvalidExpr{}`, index 0 of `stmts` is `InvalidStmt{}`; they
+  are never created elsewhere. An absent child is `ast.NO_EXPR` / `ast.NO_STMT`, which is also the
+  default of an id field (no `:= ...` default needed). Test absence with `node.expr == ast.NO_EXPR`.
 - **Indexing:** an alias of `i32` is rejected as array index (`non-integer index ExprId`).
   Always go through the pool helpers, never write `pool.exprs[id as i32]` outside `pool.bt`.
 
@@ -155,8 +154,7 @@ return ast.ParExpr{
 	pos = pos
 }
 ```
-Never modify a node struct after adding it (fact 3). To embed a not yet migrated `Expr` value into a
-migrated field, add it: `ast.ParExpr{ expr = t.pool.add_expr(node.expr) }`.
+Never modify a node struct after adding it (fact 3).
 
 **Read (gens, checks).** Fetch the child by id and match/smartcast the returned value:
 ```bait
@@ -194,7 +192,7 @@ assign the parameter itself (`expr = ...`).
   	mut expr := t.pool.expr(id)
   	t.pool.set_expr(id, t.expr(mut expr))
   }
-  // usage, old code `node.expr = t.expr(mut node.expr)`:
+  // usage:
   ast.ParExpr { t.expr_id(expr.expr) }
   ```
   `set_expr` changes the node for every parent holding that id. Ids may be shared (the transformer
@@ -221,7 +219,7 @@ the parser adds `ast.Void{}` to the pool and consumers test `pool.expr(id) is as
 - checker: `c.stmts(ids)` / `c.stmt_id(id)` (read-modify, like `expr_id`). The last statement of a value
   block is read with `mut last := c.pool.stmt(ids.last())`, checked through it and then matched.
 - transformer: `t.stmts(ids)` transforms every element in place with `t.stmt_id(id)` (`set_stmt` of the
-  returned node). Where the old code discarded the result (`ForClassicLoop.init/inc`), read into a `mut`
+  returned node). Where the result is discarded (`ForClassicLoop.init/inc`), read into a `mut`
   local and keep `_ = t.stmt(mut s)`.
 - gens: `g.stmt(g.pool.stmt(id))`; free functions that look at statements become `Gen` methods
   (`branch_type`).
@@ -237,8 +235,7 @@ that are only reachable through that field (never part of a statement list). Rea
 `File.generic_funs` holds ids of pooled *copies* of the generic `FunDecl`s, made by the checker with
 `mut instance := node` and an own `instance.stmts = node.stmts.copy()`. `resolve_generics_funs` checks
 the copy once per concrete type through a smartcast `mut` local, so the default `ReturnStmt` that
-`fun_instance` appends lands in the copy only (once: it persists across resolve runs on both backends;
-the embedded copies were deep-cloned per run by the JS-built compiler),
+`fun_instance` appends lands in the copy only (once, it persists across resolve runs),
 while the original in `File.stmts`, which the gens emit, stays untouched. The body statements are shared
 by id, so their `global` fields hold the result of the last check.
 
@@ -255,22 +252,18 @@ do not `as`-cast, modify and `set_expr` and then keep using the old local, it po
 
 ### Pitfalls
 - `arr[id]` with `id ExprId` does not compile (see Indexing).
+- `id is ast.X` / `id as ast.X` on an id compiles unflagged on the JS backend, only the C backend
+  rejects it. Always cast the node: `pool.expr(id) is ast.X`.
 - `add_expr` returns a value; an unused result triggers a warning, use `_ = ...` if really intended.
-- `println(file)` / auto `str()` now prints ids for migrated children (see cli/tools/ast).
-- Old code often passes children without `mut` to `mut` parameters (`c.expr(node.expr)`); with the
-  pool use the explicit `mut` local of the read-modify pattern.
+- `println(file)` / auto `str()` prints ids for children (cli/tools/ast prints the pool after the file).
+- Passing a child to a `mut` parameter needs the explicit `mut` local of the read-modify pattern.
 
-### Migrating a field (checklist)
-Reference commit: "ast: add flat node pool and migrate ParExpr" (`ParExpr.expr`).
-1. `lib/bait/ast/ast.bt`: change the field type (`Expr` → `ExprId`, ...) and drop `:= InvalidExpr{}`.
-2. Find all consumers: `codegraph explore "<Struct>"` and `grep -rn "<Struct>\|\.<field>\b" lib/bait cli/tools/ast`.
-   Check every hit for the struct in question, also `as ast.<Struct>` casts and struct literals.
-3. **parser:** wrap the child with `p.pool.add_expr(...)` where the node is built.
-4. **ast helpers:** `repr.bt`, `pos.bt`, `is_lvalue` and other free functions: read via the pool.
-5. **checker:** read-modify pattern for `c.expr(...)` calls; replacements via new id + parent update.
-6. **transformer** (incl. `gen_test_main.bt`, `needs_stmts`): `t.expr_id(node.field)` instead of
-   `node.field = t.expr(mut node.field)`; new nodes built for the field are added to the pool.
-7. **gen/js and gen/c:** `g.pool.expr(node.field)`, also in `assert.bt`, `value.bt`, `fun.bt`, `clone.bt`.
-8. **cli/tools/ast** and `_test.bt` files under lib/bait that build or inspect the node.
-9. Rebuild `bait2.js`, run the gate on both backends and compare the output of the old and new
-   compiler for the same input (e.g. `cli/bait.bt` with `-b js` and `-b c`); it must be identical.
+### Adding a node or child field (checklist)
+1. `lib/bait/ast/ast.bt`: declare child fields as ids (see Field types); add the node to `Expr` or `Stmt`.
+2. **parser:** add every child with `p.pool.add_expr(...)` / `add_stmt(...)` where the node is built.
+3. **ast helpers:** `repr.bt`, `pos.bt`, `is_lvalue` and other free functions read children via the pool.
+4. **checker:** read-modify pattern (`c.expr_id`, `c.stmt_id`); replacements via new id + parent update.
+5. **transformer** (incl. `gen_test_main.bt`, `needs_stmts`): `t.expr_id` / `t.stmt_id`; new nodes are
+   added to the pool.
+6. **gen/js and gen/c:** read children with `g.pool.expr(...)` / `g.pool.stmt(...)`.
+7. Rebuild `bait2.js` and run the tests on both backends.
