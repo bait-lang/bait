@@ -67,9 +67,8 @@ fun (mut g Gen) anon_fun(node ast.AnonFun) {
 }
 
 fun (mut g Gen) array_init(node ast.ArrayInit) {
-	g.write('new bait_Array({ data: ')
 	if node.length_expr == ast.NO_EXPR {
-		g.write('[')
+		g.write('new bait_Array({ data: [')
 		for i, id in node.exprs {
 			g.expr_value(g.pool.expr(id), node.elem_type)
 			if i < node.exprs.length - 1 {
@@ -80,10 +79,17 @@ fun (mut g Gen) array_init(node ast.ArrayInit) {
 		return
 	}
 
-	len := g.expr_string(g.pool.expr(node.length_expr))
-	g.write('Array.from({ length: ${len} }, (v, i) => ')
+	// `from_js_arr` takes the length from the data, so the length expression is emitted once.
+	// JS arrays have no capacity, but the cap expression is still evaluated (after the length)
+	g.write('from_js_arr(Array.from({ length: ')
+	g.expr(g.pool.expr(node.length_expr))
+	if node.cap_expr != ast.NO_EXPR {
+		g.write(', cap: ')
+		g.expr(g.pool.expr(node.cap_expr))
+	}
+	g.write(' }, (v, i) => ')
 	g.write_default_value(node.elem_type)
-	g.write('), length: ${len} })')
+	g.write('))')
 }
 
 fun (mut g Gen) as_cast(node ast.AsCast) {

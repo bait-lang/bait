@@ -213,7 +213,7 @@ assign the parameter itself (`expr = ...`).
   guarded by a first-iteration flag `_flN`, so `continue` still reaches it.
   The walk is exhaustive: `Transformer.expr`/`stmt` visit every `ExprId`/`StmtId` child of every
   variant exactly once (`t.expr_id` skips `NO_EXPR`), otherwise lowerings in that position are silently
-  lost. When adding a child field, add it to the walk. A for-in container that is not trivially pure is
+  lost. When adding a child field, add it to the walk and to `needs_stmts`. A for-in container that is not trivially pure is
   transformed once and bound to a variable: the loop becomes `Block{ _fiN := container; for .. in _fiN }`,
   because the gens read the container in the loop head and in every iteration's value declaration.
   That value declaration (`val := container[i]`) is inserted after the body is transformed and is not

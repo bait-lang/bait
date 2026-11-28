@@ -1,0 +1,38 @@
+// SPDX-FileCopyrightText: Lukas Neubert <lukas.neubert@proton.me>
+// SPDX-License-Identifier: MIT
+
+static size_calls := 0
+
+fun counted_size(n i32) i32 {
+	size_calls += 1
+	return n
+}
+
+fun maybe_size(n i32) !i32 {
+	size_calls += 1
+	if n < 0 {
+		return error('negative')
+	}
+	return n
+}
+
+fun test_init_length_and_cap_evaluated_once() {
+	size_calls = 0
+	a := []i32{ length = counted_size(2) }
+	assert a == [0, 0]
+	b := []string{ length = maybe_size(-1) or { 3 } }
+	assert b == ['', '', '']
+	c := []i32{ length = counted_size(1) cap = maybe_size(-1) or { 4 } }
+	assert c == [0]
+	assert size_calls == 4
+}
+
+fun test_init_length_or_block_in_condition() {
+	size_calls = 0
+	if false {
+	} else if []i32{ length = maybe_size(2) or { 0 } }.length == 2 {
+		assert size_calls == 1
+		return
+	}
+	assert false
+}

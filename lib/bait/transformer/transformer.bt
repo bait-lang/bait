@@ -639,7 +639,8 @@ fun (t Transformer) needs_stmts(expr ast.Expr) bool {
 		return false
 	}
 	if expr is ast.ArrayInit {
-		return t.any_needs_stmts((expr as ast.ArrayInit).exprs)
+		node := expr as ast.ArrayInit
+		return t.any_needs_stmts(node.exprs) or t.needs_stmts(t.pool.expr(node.length_expr)) or t.needs_stmts(t.pool.expr(node.cap_expr))
 	}
 	if expr is ast.AsCast {
 		return t.needs_stmts(t.pool.expr((expr as ast.AsCast).expr))
