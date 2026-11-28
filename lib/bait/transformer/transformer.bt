@@ -117,7 +117,7 @@ fun (mut t Transformer) assert_stmt(mut node ast.AssertStmt) ast.Stmt {
 				ast.IfBranch{
 					cond = ast.PrefixExpr{
 						op = .key_not
-						right = ast.ParExpr{ expr = t.pool.add_expr(node.expr) }
+						right = t.pool.add_expr(ast.ParExpr{ expr = t.pool.add_expr(node.expr) })
 					}
 					stmts = [
 						ast.ExprStmt{
@@ -146,8 +146,8 @@ fun (mut t Transformer) assign_stmt(mut node ast.AssignStmt) ast.Stmt {
 		node.right = ast.InfixExpr{
 			op = .div
 			left_type = node.left_type
-			left = node.left
-			right = node.right
+			left = t.pool.add_expr(node.left)
+			right = t.pool.add_expr(node.right)
 		}
 	}
 
@@ -191,8 +191,8 @@ fun (mut t Transformer) for_in_loop(mut node ast.ForInLoop) ast.ForInLoop {
 		left = node.valvar
 		right = ast.IndexExpr{
 			left_type = node.expr_type
-			left = node.expr
-			index = node.idxvar
+			left = t.pool.add_expr(node.expr)
+			index = t.pool.add_expr(node.idxvar)
 		}
 	} as ast.Stmt
 	node.stmts.insert(0, val_decl)
@@ -237,7 +237,7 @@ fun (mut t Transformer) call_expr(mut node ast.CallExpr) {
 			left_type = ast.STRING_TYPE
 			right_type = ast.STRING_TYPE
 			right = ast.SelectorExpr{
-				expr = ast.Ident{ name = node.or_block.uid }
+				expr = t.pool.add_expr(ast.Ident{ name = node.or_block.uid })
 				field_name = "msg"
 			}
 		} as ast.Stmt
@@ -253,7 +253,7 @@ fun (mut t Transformer) call_expr(mut node ast.CallExpr) {
 				left_type = node.return_type
 				right_type = last.typ
 				left = ast.SelectorExpr{
-					expr = ast.Ident{ name = node.or_block.uid }
+					expr = t.pool.add_expr(ast.Ident{ name = node.or_block.uid })
 					field_name = "data"
 				}
 				right = last.expr
@@ -322,15 +322,15 @@ fun (t Transformer) needs_stmts(expr ast.Expr) bool {
 		return t.any_needs_stmts((expr as ast.ArrayInit).exprs)
 	}
 	if expr is ast.AsCast {
-		return t.needs_stmts((expr as ast.AsCast).expr)
+		return t.needs_stmts(t.pool.expr((expr as ast.AsCast).expr))
 	}
 	if expr is ast.IndexExpr {
 		node := expr as ast.IndexExpr
-		return t.needs_stmts(node.left) or t.needs_stmts(node.index)
+		return t.needs_stmts(t.pool.expr(node.left)) or t.needs_stmts(t.pool.expr(node.index))
 	}
 	if expr is ast.InfixExpr {
 		node := expr as ast.InfixExpr
-		return t.needs_stmts(node.left) or t.needs_stmts(node.right)
+		return t.needs_stmts(t.pool.expr(node.left)) or t.needs_stmts(t.pool.expr(node.right))
 	}
 	if expr is ast.MapInit {
 		node := expr as ast.MapInit
@@ -340,10 +340,10 @@ fun (t Transformer) needs_stmts(expr ast.Expr) bool {
 		return t.needs_stmts(t.pool.expr((expr as ast.ParExpr).expr))
 	}
 	if expr is ast.PrefixExpr {
-		return t.needs_stmts((expr as ast.PrefixExpr).right)
+		return t.needs_stmts(t.pool.expr((expr as ast.PrefixExpr).right))
 	}
 	if expr is ast.SelectorExpr {
-		return t.needs_stmts((expr as ast.SelectorExpr).expr)
+		return t.needs_stmts(t.pool.expr((expr as ast.SelectorExpr).expr))
 	}
 	if expr is ast.StringInterLiteral {
 		return t.any_needs_stmts((expr as ast.StringInterLiteral).exprs)
@@ -373,24 +373,25 @@ fun (mut t Transformer) struct_init(mut node ast.StructInit) {
 	}
 }
 
-fun (t Transformer) index_expr(node ast.IndexExpr) ast.Expr {
-	if node.index is ast.RangeExpr {
-		idx := t.range_expr_on_left(mut node.index as ast.RangeExpr, node.left)
+fun (mut t Transformer) index_expr(node ast.IndexExpr) ast.Expr {
+	index := t.pool.expr(node.index)
+	if index is ast.RangeExpr {
+		idx := t.range_expr_on_left(index as ast.RangeExpr, node.left)
 
 		// `arr[from..to]` -> `arr.slice(from, to)`
 		return ast.CallExpr{
 			is_method = true
-			left = node.left
+			left = t.pool.expr(node.left)
 			left_type = ast.ARRAY_TYPE
 			return_type = ast.ARRAY_TYPE
 			name = "slice"
 			args = [
 				ast.CallArg{
-					expr = idx.low
+					expr = t.pool.expr(idx.low)
 					typ = ast.I32_TYPE
 				},
 				ast.CallArg{
-					expr = idx.high
+					expr = t.pool.expr(idx.high)
 					typ = ast.I32_TYPE
 				},
 			]
@@ -401,23 +402,29 @@ fun (t Transformer) index_expr(node ast.IndexExpr) ast.Expr {
 }
 
 fun (mut t Transformer) infix_expr(mut node ast.InfixExpr) {
-	node.left = t.expr(mut node.left)
-	node.right = t.expr(mut node.right)
+	t.expr_id(node.left)
+	t.expr_id(node.right)
 }
 
-fun (t Transformer) range_expr_on_left(mut node ast.RangeExpr, left ast.Expr) ast.RangeExpr {
+fun (mut t Transformer) range_expr_on_left(node ast.RangeExpr, left ast.ExprId) ast.RangeExpr {
 	// `[..x]` -> `[0..x]`
-	if node.low is ast.Void {
-		node.low = ast.IntegerLiteral{ val = "0" }
+	mut low := node.low
+	if t.pool.expr(low) is ast.Void {
+		low = t.pool.add_expr(ast.IntegerLiteral{ val = "0" })
 	}
 
 	// `[x..]` -> `[x..arr.length]`
-	if node.high is ast.Void {
-		node.high = ast.SelectorExpr{
+	mut high := node.high
+	if t.pool.expr(high) is ast.Void {
+		high = t.pool.add_expr(ast.SelectorExpr{
 			expr = left
 			field_name = "length"
-		}
+		})
 	}
 
-	return node
+	return ast.RangeExpr{
+		low = low
+		high = high
+		pos = node.pos
+	}
 }

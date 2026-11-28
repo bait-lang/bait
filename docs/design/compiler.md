@@ -68,8 +68,9 @@ graph TD
 AST nodes are stored in flat arrays of one shared node pool. A node refers to its
 children by integer handles instead of embedding them.
 
-> Migration in progress: `ParExpr.expr` is the reference conversion, all other child fields
-> still embed `Expr` / `Stmt` values.
+> Migration in progress: migrated fields are `ParExpr.expr`, `PrefixExpr.right`, `InfixExpr.left/right`,
+> `AsCast.expr`, `TypeOf.expr`, `SelectorExpr.expr`, `IndexExpr.left/index` and `RangeExpr.low/high`.
+> `ParExpr.expr` is the reference conversion, all other child fields still embed `Expr` / `Stmt` values.
 
 ### Pool layout
 Defined in `lib/bait/ast/pool.bt`:
@@ -197,6 +198,13 @@ assign the parameter itself (`expr = ...`).
 transforming a node, as long as the caller only holds ids, `Expr`/`Stmt` values or smartcast struct
 parameters across the call. Never hold `mut pool.exprs[i]` or a local copy of `pool.exprs` across a
 call that may append (facts 4, 5).
+
+**Absent child that was a value.** `RangeExpr.low/high` use an `ast.Void` node for an omitted bound, so
+the parser adds `ast.Void{}` to the pool and consumers test `pool.expr(id) is ast.Void`, not `NO_EXPR`.
+
+**Child needs a modified copy of a node.** To change a field of a pooled node in the checker, mutate
+the smartcast of a `mut` local (`mut e := c.pool.expr(id); if e is ast.IndexExpr { e.is_selector = true }`);
+do not `as`-cast, modify and `set_expr` and then keep using the old local, it points to the old box.
 
 ### Pitfalls
 - `arr[id]` with `id ExprId` does not compile (see Indexing).

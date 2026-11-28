@@ -80,11 +80,12 @@ fun (g Gen) match_ref_var(node ast.IfMatch) string {
 	}
 	// Multiple conditions in a branch are chained with `or`
 	mut cond := node.branches[0].cond as ast.InfixExpr
-	for cond.op == .key_or and cond.left is ast.InfixExpr {
-		cond = cond.left as ast.InfixExpr
+	for cond.op == .key_or and g.pool.expr(cond.left) is ast.InfixExpr {
+		cond = g.pool.expr(cond.left) as ast.InfixExpr
 	}
-	if cond.left is ast.Ident {
-		ident := cond.left as ast.Ident
+	cond_left := g.pool.expr(cond.left)
+	if cond_left is ast.Ident {
+		ident := cond_left as ast.Ident
 		if ident.pkg.length == 0 and g.ref_vars.contains(ident.name) {
 			return ident.name
 		}

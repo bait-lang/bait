@@ -201,7 +201,7 @@ pub struct ArrayInit {
 
 pub struct AsCast {
 	global expr_type Type
-	global expr Expr
+	global expr ExprId
 	pub target Type
 	pub pos token.Pos
 }
@@ -346,8 +346,8 @@ pub struct IfBranch {
 pub struct IndexExpr {
 	global is_selector bool
 	global left_type Type
-	global left Expr
-	global index Expr
+	global left ExprId
+	global index ExprId
 	pub pos token.Pos
 }
 
@@ -355,8 +355,8 @@ pub struct InfixExpr {
 	global left_type Type
 	global right_type Type
 	global op token.Token
-	global right Expr
-	global left Expr
+	global right ExprId
+	global left ExprId
 	pub is_match bool
 	pub pos token.Pos
 }
@@ -386,19 +386,19 @@ pub struct ParExpr {
 pub struct PrefixExpr {
 	global typ Type
 	pub op token.Token
-	global right Expr
+	global right ExprId
 	pub pos token.Pos
 }
 
 pub struct RangeExpr {
-	global low Expr
-	global high Expr
+	global low ExprId
+	global high ExprId
 	pub pos token.Pos
 }
 
 pub struct SelectorExpr {
 	global expr_type Type
-	global expr Expr
+	global expr ExprId
 	pub field_name string
 	pub pos token.Pos
 }
@@ -436,7 +436,7 @@ pub struct TmpVar {}
 
 pub struct TypeOf {
 	global typ Type
-	global expr Expr
+	global expr ExprId
 	pub pos token.Pos
 }
 

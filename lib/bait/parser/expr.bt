@@ -169,7 +169,7 @@ fun (mut p Parser) as_cast(left ast.Expr) !ast.AsCast {
 	target := p.parse_type()!
 	return ast.AsCast{
 		target = target
-		expr = left
+		expr = p.pool.add_expr(left)
 		pos = pos
 	}
 }
@@ -228,7 +228,7 @@ fun (mut p Parser) dot_expr(left ast.Expr) !ast.Expr {
 
 	name := p.check_name()!
 	return ast.SelectorExpr{
-		expr = left
+		expr = p.pool.add_expr(left)
 		field_name = name
 		pos = pos
 	}
@@ -300,8 +300,8 @@ fun (mut p Parser) index_expr(left ast.Expr) !ast.IndexExpr {
 	p.skip(.semicolon)
 
 	return ast.IndexExpr{
-		left = left
-		index = index
+		left = p.pool.add_expr(left)
+		index = p.pool.add_expr(index)
 		pos = pos
 	}
 }
@@ -312,8 +312,8 @@ fun (mut p Parser) infix_expr(left ast.Expr) !ast.InfixExpr{
 	p.next()
 	right := p.expr(op_tok.precedence())!
 	return ast.InfixExpr{
-		left = left
-		right = right
+		left = p.pool.add_expr(left)
+		right = p.pool.add_expr(right)
 		op = op_tok
 		pos = pos
 	}
@@ -437,7 +437,7 @@ fun (mut p Parser) prefix_expr() !ast.PrefixExpr{
 	right := p.expr(.prefix)!
 	return ast.PrefixExpr{
 		op = op
-		right = right
+		right = p.pool.add_expr(right)
 		pos = pos
 	}
 }
@@ -448,8 +448,8 @@ fun (mut p Parser) range_expr(low ast.Expr) !ast.RangeExpr {
 	high := if p.tok == .rsqr { ast.Void{} as ast.Expr } else { p.expr(.lowest)! }
 
 	return ast.RangeExpr{
-		low = low
-		high = high
+		low = p.pool.add_expr(low)
+		high = p.pool.add_expr(high)
 		pos = pos
 	}
 }
@@ -493,7 +493,7 @@ fun (mut p Parser) typeof_expr() !ast.TypeOf {
 	expr := p.expr(.lowest)!
 	p.check(.rpar)!
 	return ast.TypeOf{
-		expr = expr
+		expr = p.pool.add_expr(expr)
 		pos = pos
 	}
 }

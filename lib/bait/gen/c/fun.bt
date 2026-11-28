@@ -222,10 +222,11 @@ fun (mut g Gen) ref_arg(a ast.CallArg) {
 	// so that the callee modifies the variant itself: `f(mut x as Variant)`
 	if a.expr is ast.AsCast {
 		cast := a.expr as ast.AsCast
-		from := g.unsmartcast_type(cast.expr, cast.expr_type)
+		cast_inner := g.pool.expr(cast.expr)
+		from := g.unsmartcast_type(cast_inner, cast.expr_type)
 		if g.concrete_sym(from).kind == .sum_type and g.concrete_sym(cast.target).kind != .sum_type
 			and cast.target.get_nr_amp() == 0 {
-			g.sum_variant_ptr(cast.expr, from, cast.target)
+			g.sum_variant_ptr(cast_inner, from, cast.target)
 			return
 		}
 	}

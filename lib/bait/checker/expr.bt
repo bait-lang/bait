@@ -117,7 +117,8 @@ fun (mut c Checker) as_cast(mut node ast.AsCast) ast.Type {
 	prev_expected := c.expected_type
 	c.expected_type = node.target
 
-	expr_type := c.expr(node.expr)
+	mut inner := c.pool.expr(node.expr)
+	expr_type := c.expr(mut inner)
 	node.expr_type = expr_type
 	expr_sym := c.table.get_sym(expr_type)
 
@@ -288,7 +289,8 @@ fun (mut c Checker) prefix_expr(mut node ast.PrefixExpr) ast.Type {
 		return typ
 	}
 
-	typ := c.expr(node.right)
+	mut right := c.pool.expr(node.right)
+	typ := c.expr(mut right)
 	if typ == ast.ERROR_TYPE {
 		node.typ = typ
 		return typ
@@ -330,13 +332,12 @@ fun (mut c Checker) prefix_expr(mut node ast.PrefixExpr) ast.Type {
 }
 
 fun (mut c Checker) selector_expr(mut node ast.SelectorExpr) ast.Type {
-	if node.expr is ast.IndexExpr {
-		mut expr := node.expr as ast.IndexExpr
-		expr.is_selector = true
-		node.expr = expr
+	mut inner := c.pool.expr(node.expr)
+	if inner is ast.IndexExpr {
+		inner.is_selector = true
 	}
 
-	node.expr_type = c.expr(node.expr)
+	node.expr_type = c.expr(mut inner)
 
 	if node.expr_type == ast.ERROR_TYPE {
 		return ast.ERROR_TYPE
@@ -394,7 +395,8 @@ fun (mut c Checker) string_inter_literal(mut node ast.StringInterLiteral) ast.Ty
 }
 
 fun (mut c Checker) type_of(mut node ast.TypeOf) ast.Type {
-	typ := c.expr(node.expr)
+	mut inner := c.pool.expr(node.expr)
+	typ := c.expr(mut inner)
 	node.typ = typ
 	return ast.STRING_TYPE
 }
