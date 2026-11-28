@@ -224,6 +224,9 @@ assign the parameter itself (`expr = ...`).
   the same way, so the division can be wrapped for integer rounding. Parts of the target that are
   not trivially pure (indices, call results as containers) are bound first (`target_once`):
   `Block{ _tvN := index; a[_tvN] = a[_tvN] + (x) }`.
+  A slice `a[low..high]` becomes `a.slice(low, high)`. An omitted high bound reads the receiver
+  again (`a.length`), so for a receiver that is not trivially pure `a[low..]` becomes the builtin
+  `a.slice_from(low)` instead, which needs no statements and keeps the expression in place.
 
 **Lists of handles.** `[]ExprId` fields are read element-wise through the pool. Replacing an element
 stores a new handle in the list (`node.exprs[i] = c.pool.add_expr(...)`); transforming one in place uses

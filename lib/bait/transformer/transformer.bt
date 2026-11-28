@@ -711,7 +711,30 @@ fun (mut t Transformer) index_expr(node ast.IndexExpr) ast.Expr {
 
 	index := t.pool.expr(node.index)
 	if index is ast.RangeExpr {
-		idx := t.range_expr_on_left(index as ast.RangeExpr, node.left)
+		// `f()[from..]` -> `f().slice_from(from)`: the receiver is the only read of `f()`,
+		// whereas `f().slice(from, f().length)` would evaluate it twice
+		range := index as ast.RangeExpr
+		if t.pool.expr(range.high) is ast.Void and not t.is_pure(t.pool.expr(node.left)) {
+			mut low := range.low
+			if t.pool.expr(low) is ast.Void {
+				low = t.pool.add_expr(ast.IntegerLiteral{ val = "0" })
+			}
+			return ast.CallExpr{
+				is_method = true
+				left = node.left
+				left_type = ast.ARRAY_TYPE
+				return_type = ast.ARRAY_TYPE
+				name = "slice_from"
+				args = [
+					ast.CallArg{
+						expr = low
+						typ = ast.I32_TYPE
+					},
+				]
+			}
+		}
+
+		idx := t.range_expr_on_left(range, node.left)
 
 		// `arr[from..to]` -> `arr.slice(from, to)`
 		return ast.CallExpr{
