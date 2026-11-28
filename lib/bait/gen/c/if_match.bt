@@ -19,6 +19,9 @@ fun (mut g Gen) if_match(node ast.IfMatch) {
 		g.empty_line = true
 		typ := g.typ(node.typ)
 		g.writeln('${typ} ${tmp};')
+	} else {
+		// Statements of the conditions (or-blocks) go in front of the if, not the statement before
+		g.save_stmt_offset()
 	}
 
 	// Evaluate a non-trivial match subject only once, see `Transformer.match_subject_once`.

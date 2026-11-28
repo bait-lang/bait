@@ -272,11 +272,52 @@ fun (mut t Transformer) fun_decl(mut node ast.FunDecl) ast.Stmt {
 fun (mut t Transformer) if_match(mut node ast.IfMatch) {
 	if node.is_match {
 		t.match_subject_once(mut node)
+	} else if not node.is_comptime {
+		t.nest_else_if_with_stmts(mut node)
 	}
 
 	for mut branch in node.branches {
 		t.expr_id(branch.cond)
 		t.stmts(branch.stmts)
+	}
+}
+
+// The gens emit the statements of a condition (or-blocks) in front of the whole if statement.
+// For an `else if` condition, that would run it before the first branch was even tested.
+// Such a branch and the following ones are nested into a new else branch:
+// `if a {} else if b {} else {}` becomes `if a {} else { if b {} else {} }`
+fun (mut t Transformer) nest_else_if_with_stmts(mut node ast.IfMatch) {
+	for i := 1; i < node.branches.length; i += 1 {
+		cond := node.branches[i].cond
+		if cond == ast.NO_EXPR or not t.needs_stmts(t.pool.expr(cond)) {
+			continue
+		}
+
+		rest := ast.IfMatch{
+			typ = node.typ
+			is_expr = node.is_expr
+			has_else = node.has_else
+			branches = node.branches[i..]
+			pos = node.branches[i].pos
+		}
+		mut rest_stmt := ast.NO_STMT
+		if node.is_expr {
+			rest_stmt = t.pool.add_stmt(ast.ExprStmt{
+				expr = t.pool.add_expr(rest)
+				typ = node.typ
+			})
+		} else {
+			rest_stmt = t.pool.add_stmt(rest)
+		}
+
+		mut branches := node.branches[..i]
+		branches.push(ast.IfBranch{
+			stmts = [rest_stmt]
+			pos = rest.pos
+		})
+		node.branches = branches
+		node.has_else = true
+		return
 	}
 }
 

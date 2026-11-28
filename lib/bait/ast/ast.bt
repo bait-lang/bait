@@ -332,7 +332,7 @@ pub struct IfMatch {
 	global ct_eval_branch i32 := -1
 	pub is_comptime bool
 	pub is_match bool // Note: match cannot be comptime
-	pub has_else bool
+	global has_else bool
 	global branches []IfBranch
 	// Type of the match subject. The transformer moves a subject that is not trivially pure
 	// into `subject`, which the gens evaluate once into the variable `subject_var`
