@@ -228,6 +228,23 @@ fun (mut p Parser) method_call(left ast.Expr) !ast.CallExpr {
 	}
 }
 
+// Call of an arbitrary callee expression, e.g. `h[0]()`
+fun (mut p Parser) expr_call(callee ast.Expr) !ast.CallExpr {
+	pos := p.pos()
+	p.check(.lpar)!
+	args := p.call_args()!
+	p.check(.rpar)!
+
+	or_block := p.or_block()!
+
+	return ast.CallExpr{
+		left = p.pool.add_expr(callee)
+		args = args
+		or_block = or_block
+		pos = pos
+	}
+}
+
 fun (mut p Parser) call_args() ![]ast.CallArg {
 	mut args := []ast.CallArg
 	for p.tok != .rpar {

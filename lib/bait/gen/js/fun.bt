@@ -120,6 +120,14 @@ fun (mut g Gen) call_expr_no_or(node ast.CallExpr) {
 		return
 	}
 
+	if node.is_expr_call() {
+		g.expr(g.pool.expr(node.left))
+		g.write('(')
+		g.call_args(node.args)
+		g.write(')')
+		return
+	}
+
 	if node.is_field {
 		g.expr(g.pool.expr(node.left))
 		g.write('.')

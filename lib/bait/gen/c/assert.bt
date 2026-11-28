@@ -132,6 +132,8 @@ fun (mut g Gen) assert_side_expr(node ast.Expr) {
 		if node.is_method {
 			g.assert_side_expr(g.pool.expr(node.left))
 			g.write('.${node.name}')
+		} else if node.is_expr_call() {
+			g.assert_side_expr(g.pool.expr(node.left))
 		} else {
 			g.write(node.full_name())
 		}

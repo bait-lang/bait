@@ -7,7 +7,17 @@ import bait.token
 
 fun (mut p Parser) expr(precedence token.Precedence) !ast.Expr {
 	mut node := p.single_expr()!
-	for precedence < p.tok.precedence() {
+	for true {
+		// Call the result of an index or call expression, e.g. `h[0]()`, `get_fn()()`.
+		// A `(` on the next line starts a new expression
+		if p.tok == .lpar and p.line == p.prev_line and precedence < token.Precedence.index
+			and (node is ast.IndexExpr or node is ast.CallExpr) {
+			node = p.expr_call(node)!
+			continue
+		}
+		if not (precedence < p.tok.precedence()) {
+			break
+		}
 		if p.tok == .dot {
 			node = p.dot_expr(node)!
 		} else if p.tok == .dotdot {

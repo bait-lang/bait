@@ -112,6 +112,15 @@ fun (mut g Gen) call_expr(node ast.CallExpr) {
 }
 
 fun (mut g Gen) call_expr_no_or(node ast.CallExpr) {
+	if node.is_expr_call() {
+		g.write('(')
+		g.expr(g.pool.expr(node.left))
+		g.write(')(')
+		g.call_args(node.args)
+		g.write(')')
+		return
+	}
+
 	if node.is_field {
 		g.expr(g.pool.expr(node.left))
 		if node.left_type.get_nr_amp() > 0 {

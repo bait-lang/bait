@@ -11,7 +11,7 @@ pub fun (e Expr) repr(p &Pool) string {
 		AsCast { p.expr(e.expr).repr(p) + ' as XX' }
 		BlankIdent { '_' }
 		BoolLiteral { e.str() }
-		CallExpr{ e.full_name() + '()'}
+		CallExpr{ if e.is_expr_call() { p.expr(e.left).repr(p) + '()' } else { e.full_name() + '()' } }
 		CharLiteral { e.val }
 		ComptimeVar { e.kind.str() }
 		EnumVal{ e.val }

@@ -628,7 +628,7 @@ fun (t Transformer) needs_stmts(expr ast.Expr) bool {
 		if node.or_block.kind != .none {
 			return true
 		}
-		if node.is_method and t.needs_stmts(t.pool.expr(node.left)) {
+		if node.left != ast.NO_EXPR and t.needs_stmts(t.pool.expr(node.left)) {
 			return true
 		}
 		for arg in node.args {
