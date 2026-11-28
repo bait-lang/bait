@@ -203,8 +203,22 @@ fun (mut g Gen) save_stmt_offset() {
 
 // Type names can contain function signatures, e.g. `[]fun (i32) i32`
 fun c_name(n string) string {
+	// Fast path: most names are already valid identifiers, and each replace allocates
+	if not needs_c_name_escape(n) {
+		return n
+	}
 	return n.replace('.', '__').replace('[]', 'Array_').replace('[', '_').replace(']', '_').replace(',', '_').replace('&', 'ptr_')
 		.replace(' ', '_').replace('(', '_').replace(')', '_')
+}
+
+fun needs_c_name_escape(n string) bool {
+	for i := 0; i < n.length; i += 1 {
+		c := n[i]
+		if c == `.` or c == `[` or c == `]` or c == `,` or c == `&` or c == ` ` or c == `(` or c == `)` {
+			return true
+		}
+	}
+	return false
 }
 
 fun c_esc(n string) string {
