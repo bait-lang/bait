@@ -52,6 +52,9 @@ fun (mut g Gen) expr_string(expr ast.Expr) string {
 
 fun (mut g Gen) anon_fun(node ast.AnonFun) {
 	decl := g.pool.stmt(node.decl) as ast.FunDecl
+	// Error propagation and `$FUN` refer to the closure itself, like on C
+	last_fun := g.cur_fun
+	g.cur_fun = decl
 	g.write('function (')
 	for i, param in decl.params {
 		g.write(param.name)
@@ -63,6 +66,7 @@ fun (mut g Gen) anon_fun(node ast.AnonFun) {
 	old_ref_vars := g.ref_params(decl.params, false)
 	g.stmts(decl.stmts)
 	g.ref_vars = old_ref_vars
+	g.cur_fun = last_fun
 	g.write('}')
 }
 
