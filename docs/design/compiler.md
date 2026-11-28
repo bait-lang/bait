@@ -207,6 +207,10 @@ assign the parameter itself (`expr = ...`).
   The same holds for every `if`/`match` statement: the gens save a statement offset before the first
   condition. An `else if` condition that needs statements (`Transformer.needs_stmts`) is nested into a
   new else branch by the transformer (`nest_else_if_with_stmts`), so they only run when it is reached.
+  Loop heads cannot hold statements: a `for` condition that needs statements is replaced by `true` and
+  tested at the start of the body (`if !(cond) { break }`, `Transformer.break_unless`). For a classic
+  `for`, such an init moves in front of the loop and such an inc moves to the start of the body,
+  guarded by a first-iteration flag `_flN`, so `continue` still reaches it.
   The walk is exhaustive: `Transformer.expr`/`stmt` visit every `ExprId`/`StmtId` child of every
   variant exactly once (`t.expr_id` skips `NO_EXPR`), otherwise lowerings in that position are silently
   lost. When adding a child field, add it to the walk. A for-in container that is not trivially pure is

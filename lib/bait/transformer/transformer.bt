@@ -15,6 +15,7 @@ pub struct Transformer {
 	mut default_funs []ast.StmtId // Functions lifted from struct field defaults
 	mut match_subjects i32 // Counter for the variables of match subjects
 	mut for_in_containers i32 // Counter for the variables of for-in containers
+	mut for_loop_flags i32 // Counter for the first-iteration flags of classic for loops
 }
 
 pub fun (mut t Transformer) transform_files(mut files []ast.File) {
@@ -58,7 +59,7 @@ fun (mut t Transformer) stmt(mut stmt ast.Stmt) ast.Stmt {
 			}
 		}
 		ast.ForLoop { t.for_loop(mut stmt) }
-		ast.ForClassicLoop { t.for_classic_loop(mut stmt) }
+		ast.ForClassicLoop { return t.for_classic_loop(mut stmt) }
 		ast.ForInLoop { return t.for_in_loop(mut stmt) }
 		ast.FunDecl { return t.fun_decl(mut stmt) }
 		ast.StaticDecl { t.expr_id(stmt.expr) }
@@ -201,20 +202,113 @@ fun (mut t Transformer) const_decl(node ast.ConstDecl) ast.Stmt {
 	return node
 }
 
+// The gens emit the statements of a loop condition (or-blocks) in front of the loop, so they would
+// run only once. Such a condition is tested at the start of each iteration instead:
+// `for cond { ... }` becomes `for true { if !(cond) { break } ... }`.
+// `continue` and labels keep working, as they jump to the start of the same loop
 fun (mut t Transformer) for_loop(mut node ast.ForLoop) {
+	needs_stmts := t.needs_stmts(t.pool.expr(node.cond))
 	t.expr_id(node.cond)
 	t.stmts(node.stmts)
+	if needs_stmts {
+		node.stmts.insert(0, t.break_unless(node.cond))
+		node.cond = t.pool.add_expr(ast.BoolLiteral{ val = true })
+	}
 }
 
-// FIXME for all this file: args must be marked mut (missing error)
-fun (mut t Transformer) for_classic_loop(mut node ast.ForClassicLoop) {
-	// The results are discarded, init and inc are kept as they are
-	mut init := t.pool.stmt(node.init)
-	_ = t.stmt(mut init)
+// Statements of init, cond or inc (or-blocks) cannot be emitted inside the loop head.
+// An init that needs them is moved in front of the loop. A cond is tested at the start of the body
+// like in `for_loop`. An inc runs at the start of every iteration but the first, so `continue` still
+// reaches it: `{ init; _flN := true; for ; true; { if _flN { _flN = false } else { inc }; if !(cond) { break } ... } }`
+fun (mut t Transformer) for_classic_loop(mut node ast.ForClassicLoop) ast.Stmt {
+	init_needs_stmts := t.stmt_needs_stmts(t.pool.stmt(node.init))
+	cond_needs_stmts := t.needs_stmts(t.pool.expr(node.cond))
+	inc_needs_stmts := t.stmt_needs_stmts(t.pool.stmt(node.inc))
+
+	// Init and inc kept in the loop head are not replaced (e.g. by a Block)
+	if init_needs_stmts {
+		t.stmt_id(node.init)
+	} else {
+		mut init := t.pool.stmt(node.init)
+		_ = t.stmt(mut init)
+	}
 	t.expr_id(node.cond)
-	mut inc := t.pool.stmt(node.inc)
-	_ = t.stmt(mut inc)
+	if inc_needs_stmts {
+		t.stmt_id(node.inc)
+	} else {
+		mut inc := t.pool.stmt(node.inc)
+		_ = t.stmt(mut inc)
+	}
 	t.stmts(node.stmts)
+
+	// Added after the body and the condition are transformed, as they reuse their ids
+	mut before := []ast.StmtId
+	if init_needs_stmts {
+		before.push(node.init)
+		node.init = t.pool.add_stmt(ast.Void{})
+	}
+	if cond_needs_stmts or inc_needs_stmts {
+		node.stmts.insert(0, t.break_unless(node.cond))
+		node.cond = t.pool.add_expr(ast.BoolLiteral{ val = true })
+	}
+	if inc_needs_stmts {
+		t.for_loop_flags += 1
+		name := '_fl${t.for_loop_flags}'
+		before.push(t.pool.add_stmt(ast.AssignStmt{
+			op = .decl_assign
+			left_type = ast.BOOL_TYPE
+			right_type = ast.BOOL_TYPE
+			left = t.pool.add_expr(ast.Ident{
+				name = name
+				is_mut = true
+			})
+			right = t.pool.add_expr(ast.BoolLiteral{ val = true })
+		}))
+		first_check := ast.IfMatch{
+			has_else = true
+			branches = [
+				ast.IfBranch{
+					cond = t.pool.add_expr(ast.Ident{ name = name })
+					stmts = [t.pool.add_stmt(ast.AssignStmt{
+						op = .assign
+						left_type = ast.BOOL_TYPE
+						right_type = ast.BOOL_TYPE
+						left = t.pool.add_expr(ast.Ident{ name = name })
+						right = t.pool.add_expr(ast.BoolLiteral{ val = false })
+					})]
+				}
+				ast.IfBranch{
+					stmts = [node.inc]
+				}
+			]
+		}
+		node.stmts.insert(0, t.pool.add_stmt(first_check))
+		node.inc = t.pool.add_stmt(ast.Void{})
+	}
+
+	if before.length == 0 {
+		return node
+	}
+	before.push(t.pool.add_stmt(node))
+	return ast.Block{
+		stmts = before
+	}
+}
+
+// `if !(cond) { break }`, the condition must be transformed already
+fun (mut t Transformer) break_unless(cond ast.ExprId) ast.StmtId {
+	return t.pool.add_stmt(ast.IfMatch{
+		branches = [
+			ast.IfBranch{
+				cond = t.pool.add_expr(ast.PrefixExpr{
+					typ = ast.BOOL_TYPE
+					op = .key_not
+					right = t.pool.add_expr(ast.ParExpr{ expr = cond })
+				})
+				stmts = [t.pool.add_stmt(ast.LoopControlStmt{ kind = .key_break })]
+			}
+		]
+	})
 }
 
 // The gens read the container in the loop head and in the value declaration of every iteration.
@@ -514,6 +608,18 @@ fun (t Transformer) needs_stmts(expr ast.Expr) bool {
 				return true
 			}
 		}
+	}
+	return false
+}
+
+// Whether generating the loop head statement `stmt` requires statements before the loop
+fun (t Transformer) stmt_needs_stmts(stmt ast.Stmt) bool {
+	if stmt is ast.AssignStmt {
+		node := stmt as ast.AssignStmt
+		return t.needs_stmts(t.pool.expr(node.left)) or t.needs_stmts(t.pool.expr(node.right))
+	}
+	if stmt is ast.ExprStmt {
+		return t.needs_stmts(t.pool.expr((stmt as ast.ExprStmt).expr))
 	}
 	return false
 }
