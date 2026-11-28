@@ -172,21 +172,10 @@ fun (mut t Transformer) assign_stmt(mut node ast.AssignStmt) ast.Stmt {
 	t.expr_id(node.left)
 	t.expr_id(node.right)
 
-	// The gens write array and map elements with a set call that takes the new value
-	if node.op.is_math_assign() and t.pool.expr(node.left) is ast.IndexExpr {
+	// The gens write array and map elements with a set call that takes the new value.
+	// JS: `/` is wrapped in a conversion for correct integer rounding
+	if node.op.is_math_assign() and (t.pool.expr(node.left) is ast.IndexExpr or (t.prefs.backend == .js and node.op == .div_assign)) {
 		return t.split_math_assign(mut node)
-	}
-
-	// JS: allow for correct integer rounding
-	if t.prefs.backend == .js and node.op == .div_assign {
-		node.op = .assign
-		// Both sides are transformed already. The infix gets its own handle sharing the left node
-		node.right = t.pool.add_expr(ast.InfixExpr{
-			op = .div
-			left_type = node.left_type
-			left = t.pool.add_expr(t.pool.expr(node.left))
-			right = node.right
-		})
 	}
 
 	if t.prefs.backend == .c and t.pool.expr(node.left) is ast.BlankIdent {
@@ -199,7 +188,7 @@ fun (mut t Transformer) assign_stmt(mut node ast.AssignStmt) ast.Stmt {
 	return node
 }
 
-// `target op= val` becomes `target = target op (val)`.
+// `target op= val` becomes `target = target op (val)` (for elements and JS `/=`).
 // Parts of the target that are not trivially pure are evaluated once into variables before:
 // `{ _tvN := index; arr[_tvN] = arr[_tvN] op (val) }`
 fun (mut t Transformer) split_math_assign(mut node ast.AssignStmt) ast.Stmt {
