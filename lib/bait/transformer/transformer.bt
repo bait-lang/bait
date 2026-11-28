@@ -144,8 +144,8 @@ fun (mut t Transformer) assign_stmt(mut node ast.AssignStmt) ast.Stmt {
 	// JS: allow for correct integer rounding
 	if t.prefs.backend == .js and node.op == .div_assign {
 		node.op = .assign
-		// The infix gets its own handle for the left side, so transforming `node.left` below
-		// does not affect it
+		// The infix gets its own handle for the left side, so replacing `node.left` below does not
+		// affect it. Both handles share the node, which is fine since lvalues transform as no-ops
 		node.right = t.pool.add_expr(ast.InfixExpr{
 			op = .div
 			left_type = node.left_type

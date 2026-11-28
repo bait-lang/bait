@@ -196,15 +196,19 @@ assign the parameter itself (`expr = ...`).
   ast.ParExpr { t.expr_id(expr.expr) }
   ```
   `set_expr` changes the node for every parent holding that id. Ids may be shared (the transformer
-  reuses children when it builds new nodes), so never transform the same id twice.
+  reuses children when it builds new nodes), so never transform the same id twice. Distinct ids can
+  also share one boxed node (`add_expr(e)` called twice with the same `Expr` value, e.g. the match
+  subject in `parser.cond_list_to_infix`), so never transform the same *node* twice either.
 
 **Lists of handles.** `[]ExprId` fields are read element-wise through the pool. Replacing an element
 stores a new handle in the list (`node.exprs[i] = c.pool.add_expr(...)`); transforming one in place uses
 `t.expr_id(id)`. The checker has the same shortcut `c.expr_id(id) ast.Type` (read-modify pattern in one call).
 Elements of `[]CallArg` (a struct, not a node) are mutated through `for mut arg in node.args`; `arg.expr`
-is an `ExprId` that is replaced like any other child handle. The default value of a struct field
-(`StructField.expr`) is shared by id with the copy in the type symbol's `StructInfo`, so the transformer
-replaces it with a *new* id when it lifts it into a function.
+is an `ExprId` that is replaced like any other child handle. When the transformer lifts the default
+value of a struct field (`StructField.expr`) into a function, the lifted `ReturnStmt` keeps the old id
+and the field gets a *new* id holding the call (replacing in place would make the function call itself).
+The gens see the new id because the checker stores the field list in the type symbol's `StructInfo`
+(`mut fields := node.fields`), which shares the element buffer with the `StructDecl` on both backends.
 
 **Append.** `add_expr` / `add_stmt` may be called at any time, including in the middle of checking or
 transforming a node, as long as the caller only holds ids, `Expr`/`Stmt` values or smartcast struct
@@ -243,8 +247,9 @@ by id, so their `global` fields hold the result of the last check.
 position). A bare `return` stores an `ast.Void{}` node (not `NO_EXPR`), the `else` branch of an `IfBranch`
 and a `ConstDecl` without value (FFI) store `NO_EXPR`. When the transformer must keep discarding the
 result of `t.expr(...)` (`if_match` conditions, `return_stmt`), read the node into a `mut` local first.
-When a new node needs the *same* child as an existing field but the field is transformed in place
-afterwards (JS `/=` rewrite), give the new node its own handle: `t.pool.add_expr(t.pool.expr(id))`.
+`t.pool.add_expr(t.pool.expr(id))` creates a new id that still shares the boxed node (fact 1): only a
+later *replacement* of the old id is not seen through the new one, in-place field writes are. The JS `/=`
+rewrite relies on this only for assignable expressions, which the transformer does not change.
 
 **Child needs a modified copy of a node.** To change a field of a pooled node in the checker, mutate
 the smartcast of a `mut` local (`mut e := c.pool.expr(id); if e is ast.IndexExpr { e.is_selector = true }`);
