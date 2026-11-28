@@ -201,8 +201,10 @@ fun (mut g Gen) save_stmt_offset() {
 	g.stmt_offsets.push(g.out.length)
 }
 
+// Type names can contain function signatures, e.g. `[]fun (i32) i32`
 fun c_name(n string) string {
 	return n.replace('.', '__').replace('[]', 'Array_').replace('[', '_').replace(']', '_').replace(',', '_').replace('&', 'ptr_')
+		.replace(' ', '_').replace('(', '_').replace(')', '_')
 }
 
 fun c_esc(n string) string {

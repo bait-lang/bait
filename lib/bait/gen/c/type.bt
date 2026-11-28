@@ -40,9 +40,9 @@ fun (mut g Gen) typ(typ ast.Type) string {
 }
 
 // The C name of the typedef of a function type. Anonymous function types are named
-// after their signature, so the name is sanitised to be a valid identifier.
+// after their signature, which `c_esc` turns into a valid identifier.
 fun fun_type_name(sym &ast.TypeSymbol) string {
-	return c_esc(sym.mix_name).replace('&', 'ptr_').replace(' ', '_').replace('(', '_').replace(')', '_').replace(',', '')
+	return c_esc(sym.mix_name)
 }
 
 // Values of bait enums are prefixed with the enum name, so they don't clash with each other or with C identifiers.
