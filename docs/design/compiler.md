@@ -69,7 +69,9 @@ AST nodes are stored in flat arrays of one shared node pool. A node refers to it
 children by integer handles instead of embedding them.
 
 > Migration in progress: migrated fields are `ParExpr.expr`, `PrefixExpr.right`, `InfixExpr.left/right`,
-> `AsCast.expr`, `TypeOf.expr`, `SelectorExpr.expr`, `IndexExpr.left/index` and `RangeExpr.low/high`.
+> `AsCast.expr`, `TypeOf.expr`, `SelectorExpr.expr`, `IndexExpr.left/index`, `RangeExpr.low/high`,
+> `CallExpr.left`, `CallArg.expr`, `ArrayInit.exprs/length_expr/cap_expr`, `MapInit.keys/vals`,
+> `StructInitField.expr`, `StringInterLiteral.exprs`, `EnumField.expr` and `StructField.expr`.
 > `ParExpr.expr` is the reference conversion, all other child fields still embed `Expr` / `Stmt` values.
 
 ### Pool layout
@@ -193,6 +195,14 @@ assign the parameter itself (`expr = ...`).
   ```
   `set_expr` changes the node for every parent holding that id. Ids may be shared (the transformer
   reuses children when it builds new nodes), so never transform the same id twice.
+
+**Lists of handles.** `[]ExprId` fields are read element-wise through the pool. Replacing an element
+stores a new handle in the list (`node.exprs[i] = c.pool.add_expr(...)`); transforming one in place uses
+`t.expr_id(id)`. The checker has the same shortcut `c.expr_id(id) ast.Type` (read-modify pattern in one call).
+Elements of `[]CallArg` (a struct, not a node) are mutated through `for mut arg in node.args`; `arg.expr`
+is an `ExprId` that is replaced like any other child handle. The default value of a struct field
+(`StructField.expr`) is shared by id with the copy in the type symbol's `StructInfo`, so the transformer
+replaces it with a *new* id when it lifts it into a function.
 
 **Append.** `add_expr` / `add_stmt` may be called at any time, including in the middle of checking or
 transforming a node, as long as the caller only holds ids, `Expr`/`Stmt` values or smartcast struct

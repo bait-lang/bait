@@ -164,7 +164,7 @@ fun (mut g Gen) write_enum(node ast.EnumDecl) {
 	g.type_defs_out.write('enum ${c_esc(node.name)} {\n')
 	for field in node.fields {
 		// The checker has filled in the values of all fields
-		val := (field.expr as ast.IntegerLiteral).val
+		val := (g.pool.expr(field.expr) as ast.IntegerLiteral).val
 		g.type_defs_out.write('\t${enum_val_name(node.name, field.name)} = ${val},\n')
 	}
 	g.type_defs_out.write('};\n')

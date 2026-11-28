@@ -220,7 +220,7 @@ fun (mut p Parser) method_call(left ast.Expr) !ast.CallExpr {
 
 	return ast.CallExpr{
 		is_method = true
-		left = left
+		left = p.pool.add_expr(left)
 		name = name
 		args = args
 		or_block = or_block
@@ -234,7 +234,7 @@ fun (mut p Parser) call_args() ![]ast.CallArg {
 		is_mut := p.tok == .key_mut
 		args.push(ast.CallArg{
 			is_mut = is_mut // FIXME: gen mixes up order of code here and puts result before
-			expr = p.expr(.lowest)!
+			expr = p.pool.add_expr(p.expr(.lowest)!)
 		})
 		if p.tok != .rpar {
 			if p.tok == .eof {

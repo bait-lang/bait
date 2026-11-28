@@ -94,8 +94,8 @@ fun (mut g Gen) assert_side_src(node ast.Expr) {
 		g.write("`")
 	} else if node is ast.ArrayInit {
 		g.write('[')
-		for i, expr in node.exprs {
-			g.assert_side_src(expr)
+		for i, id in node.exprs {
+			g.assert_side_src(g.pool.expr(id))
 			if i < node.exprs.length - 1 {
 				g.write(', ')
 			}
@@ -113,7 +113,7 @@ fun (mut g Gen) assert_side_src(node ast.Expr) {
 		g.write('.${node.field_name}')
 	} else if node is ast.CallExpr {
 		if node.is_method {
-			g.assert_side_src(node.left)
+			g.assert_side_src(g.pool.expr(node.left))
 			g.write('.${node.name}')
 		} else {
 			g.write(node.full_name())
@@ -123,7 +123,7 @@ fun (mut g Gen) assert_side_src(node ast.Expr) {
 			if arg.is_mut {
 				g.write('mut ')
 			}
-			g.assert_side_src(arg.expr)
+			g.assert_side_src(g.pool.expr(arg.expr))
 			if i < node.args.length - 1 {
 				g.write(', ')
 			}

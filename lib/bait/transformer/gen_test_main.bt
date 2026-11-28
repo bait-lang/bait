@@ -70,9 +70,9 @@ fun (mut t Transformer) gen_test_main() &ast.File {
 			args = [
 				ast.CallArg{
 					// TODO properly transform this (requires changes to method calls)
-					expr = ast.HashExpr{
+					expr = t.pool.add_expr(ast.HashExpr{
 						val = "TestRunner_exit_code(builtin__test_runner)"
-					}
+					})
 				}
 			]
 		}

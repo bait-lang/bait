@@ -55,16 +55,16 @@ fun (mut g Gen) array_init(node ast.ArrayInit){
 
 	if node.exprs.length == 0 {
 		g.write('new_array(')
-		if node.length_expr is ast.InvalidExpr {
+		if node.length_expr == ast.NO_EXPR {
 			g.write('0, ')
 		} else {
-			g.expr(node.length_expr)
+			g.expr(g.pool.expr(node.length_expr))
 			g.write(', ')
 		}
-		if node.cap_expr is ast.InvalidExpr {
+		if node.cap_expr == ast.NO_EXPR {
 			g.write('0, ')
 		} else {
-			g.expr(node.cap_expr)
+			g.expr(g.pool.expr(node.cap_expr))
 			g.write(', ')
 		}
 
@@ -75,8 +75,8 @@ fun (mut g Gen) array_init(node ast.ArrayInit){
 	len := node.exprs.length
 	g.write('new_array_from_c(${len}, ${len}, sizeof(${elem_type}), (${elem_type}[${len}]){')
 	g.indent += 1
-	for i, expr in node.exprs {
-		g.expr_value(expr, node.expr_types[i], node.elem_type)
+	for i, id in node.exprs {
+		g.expr_value(g.pool.expr(id), node.expr_types[i], node.elem_type)
 		g.write(', ')
 	}
 	g.indent -= 1
@@ -93,14 +93,14 @@ fun (mut g Gen) map_init(node ast.MapInit) {
 	len := node.keys.length
 	g.write('new_map_from_c(${len}, sizeof(${val_type_str}), (string[${len}]){')
 	for i, key in node.keys {
-		g.expr_to_string(key, node.key_type)
+		g.expr_to_string(g.pool.expr(key), node.key_type)
 		if i < len - 1 {
 			g.write(', ')
 		}
 	}
 	g.write('}, (${val_type_str}[${len}]){')
 	for i, val in node.vals {
-		g.expr_value(val, node.val_types[i], node.val_type)
+		g.expr_value(g.pool.expr(val), node.val_types[i], node.val_type)
 		if i < len - 1 {
 			g.write(', ')
 		}
@@ -408,7 +408,7 @@ fun (mut g Gen) string_inter_literal(node ast.StringInterLiteral) {
 		g.write('from_c_string("${esc_val}")')
 		g.write(', ')
 		if i < node.exprs.length {
-			g.expr_to_string(node.exprs[i], node.expr_types[i])
+			g.expr_to_string(g.pool.expr(node.exprs[i]), node.expr_types[i])
 			g.write(', ')
 		}
 	}
@@ -430,9 +430,9 @@ fun (mut g Gen) struct_init(node ast.StructInit) {
 		g.write('.${name} = ')
 		init_idx := inited_fields.index(field.name)
 		if init_idx != -1 {
-			g.expr_value(node.fields[init_idx].expr, node.fields[init_idx].typ, field.typ)
-		} else if not (field.expr is ast.InvalidExpr) {
-			g.expr_value(field.expr, field.expr_type, field.typ)
+			g.expr_value(g.pool.expr(node.fields[init_idx].expr), node.fields[init_idx].typ, field.typ)
+		} else if field.expr != ast.NO_EXPR {
+			g.expr_value(g.pool.expr(field.expr), field.expr_type, field.typ)
 		} else if g.needs_default_init(field.typ) {
 			g.default_value(field.typ)
 		} else {
@@ -462,7 +462,7 @@ fun (mut g Gen) needs_default_init(typ ast.Type) bool {
 	}
 
 	for field in g.struct_fields(typ) {
-		if not (field.expr is ast.InvalidExpr) or g.needs_default_init(field.typ) {
+		if field.expr != ast.NO_EXPR or g.needs_default_init(field.typ) {
 			return true
 		}
 	}

@@ -125,7 +125,7 @@ fun (mut t Transformer) assert_stmt(mut node ast.AssertStmt) ast.Stmt {
 								name = "panic"
 								args = [
 									ast.CallArg{
-										expr = ast.StringLiteral{ val = "assert failed" }
+										expr = t.pool.add_expr(ast.StringLiteral{ val = "assert failed" })
 									}
 								]
 							}
@@ -223,9 +223,10 @@ fun (mut t Transformer) return_stmt(mut node ast.ReturnStmt) {
 }
 
 fun (mut t Transformer) call_expr(mut node ast.CallExpr) {
-	_ = t.expr(node.left)
-	for mut arg in node.args {
-		arg.expr = t.expr(arg.expr)
+	mut left := t.pool.expr(node.left)
+	_ = t.expr(mut left)
+	for arg in node.args {
+		t.expr_id(arg.expr)
 	}
 
 	if node.or_block.kind == .block {
@@ -272,7 +273,7 @@ fun (mut t Transformer) struct_decl(mut node ast.StructDecl) {
 	}
 
 	for mut field in node.fields {
-		if not t.needs_stmts(field.expr) {
+		if not t.needs_stmts(t.pool.expr(field.expr)) {
 			continue
 		}
 
@@ -282,7 +283,7 @@ fun (mut t Transformer) struct_decl(mut node ast.StructDecl) {
 			return_type = field.expr_type
 			stmts = [
 				ast.ReturnStmt{
-					expr = field.expr
+					expr = t.pool.expr(field.expr)
 					typ = field.expr_type
 				} as ast.Stmt
 			]
@@ -290,11 +291,11 @@ fun (mut t Transformer) struct_decl(mut node ast.StructDecl) {
 		t.stmts(mut decl.stmts)
 		t.default_funs.push(decl)
 
-		field.expr = ast.CallExpr{
+		field.expr = t.pool.add_expr(ast.CallExpr{
 			pkg = if t.pkg == 'main' or t.pkg == 'builtin' { '' } else { t.pkg }
 			name = name
 			return_type = field.expr_type
-		}
+		})
 	}
 }
 
@@ -308,11 +309,11 @@ fun (t Transformer) needs_stmts(expr ast.Expr) bool {
 		if node.or_block.kind != .none {
 			return true
 		}
-		if node.is_method and t.needs_stmts(node.left) {
+		if node.is_method and t.needs_stmts(t.pool.expr(node.left)) {
 			return true
 		}
 		for arg in node.args {
-			if t.needs_stmts(arg.expr) {
+			if t.needs_stmts(t.pool.expr(arg.expr)) {
 				return true
 			}
 		}
@@ -350,7 +351,7 @@ fun (t Transformer) needs_stmts(expr ast.Expr) bool {
 	}
 	if expr is ast.StructInit {
 		for field in (expr as ast.StructInit).fields {
-			if t.needs_stmts(field.expr) {
+			if t.needs_stmts(t.pool.expr(field.expr)) {
 				return true
 			}
 		}
@@ -358,9 +359,9 @@ fun (t Transformer) needs_stmts(expr ast.Expr) bool {
 	return false
 }
 
-fun (t Transformer) any_needs_stmts(exprs []ast.Expr) bool {
-	for expr in exprs {
-		if t.needs_stmts(expr) {
+fun (t Transformer) any_needs_stmts(exprs []ast.ExprId) bool {
+	for id in exprs {
+		if t.needs_stmts(t.pool.expr(id)) {
 			return true
 		}
 	}
@@ -368,8 +369,8 @@ fun (t Transformer) any_needs_stmts(exprs []ast.Expr) bool {
 }
 
 fun (mut t Transformer) struct_init(mut node ast.StructInit) {
-	for mut field in node.fields {
-		field.expr = t.expr(mut field.expr)
+	for field in node.fields {
+		t.expr_id(field.expr)
 	}
 }
 
@@ -381,17 +382,17 @@ fun (mut t Transformer) index_expr(node ast.IndexExpr) ast.Expr {
 		// `arr[from..to]` -> `arr.slice(from, to)`
 		return ast.CallExpr{
 			is_method = true
-			left = t.pool.expr(node.left)
+			left = node.left
 			left_type = ast.ARRAY_TYPE
 			return_type = ast.ARRAY_TYPE
 			name = "slice"
 			args = [
 				ast.CallArg{
-					expr = t.pool.expr(idx.low)
+					expr = idx.low
 					typ = ast.I32_TYPE
 				},
 				ast.CallArg{
-					expr = t.pool.expr(idx.high)
+					expr = idx.high
 					typ = ast.I32_TYPE
 				},
 			]

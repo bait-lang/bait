@@ -44,7 +44,7 @@ pub struct EnumDecl {
 }
 
 pub struct EnumField {
-	global expr Expr
+	global expr ExprId
 	pub name string
 	pub pos token.Pos
 }
@@ -172,7 +172,7 @@ pub struct StructDecl {
 pub struct StructField {
 	pub name string
 	pub typ Type
-	global expr Expr := InvalidExpr{}
+	global expr ExprId
 	global expr_type Type // Type of the default value, set by the checker
 	pub pos token.Pos
 	pub is_mut bool
@@ -192,10 +192,10 @@ pub struct TypeDecl {
 pub struct ArrayInit {
 	global typ Type
 	global elem_type Type
-	global exprs []Expr
+	global exprs []ExprId
 	global expr_types []Type
-	global length_expr Expr := InvalidExpr{}
-	global cap_expr Expr := InvalidExpr{}
+	global length_expr ExprId
+	global cap_expr ExprId
 	pub pos token.Pos
 }
 
@@ -223,7 +223,7 @@ pub struct CallExpr {
 	global return_type Type
 	global left_type Type
 	global elem_type Type // Element type of the receiver, for builtin array methods
-	global left Expr := InvalidExpr{}
+	global left ExprId
 	global concrete_types []Type
 	global inst_types map[string][]Type
 	global is_field bool
@@ -263,7 +263,7 @@ pub fun (node CallExpr) full_name() string {
 pub struct CallArg {
 	global typ Type
 	global exp_type Type
-	global expr Expr
+	global expr ExprId
 	pub is_mut bool
 	global is_ref_param bool // The parameter takes a reference, see `Param.is_ref()`
 }
@@ -371,8 +371,8 @@ pub struct MapInit {
 	global typ Type
 	global key_type Type
 	global val_type Type
-	global keys []Expr
-	global vals []Expr
+	global keys []ExprId
+	global vals []ExprId
 	global val_types []Type
 	pub pos token.Pos
 }
@@ -411,7 +411,7 @@ pub struct StringLiteral {
 
 pub struct StringInterLiteral {
 	pub vals []string
-	global exprs []Expr
+	global exprs []ExprId
 	global expr_types []Type
 	pub pos token.Pos
 }
@@ -426,7 +426,7 @@ pub struct StructInit {
 
 pub struct StructInitField {
 	pub name string
-	global expr Expr
+	global expr ExprId
 	global typ Type
 	pub pos token.Pos
 }

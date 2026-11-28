@@ -108,18 +108,19 @@ fun (mut c Checker) enum_decl(mut node ast.EnumDecl) {
 			}
 		}
 
-		if field.expr is ast.InvalidExpr {
-			field.expr = ast.IntegerLiteral{ val = '${cur_val}' }
+		if field.expr == ast.NO_EXPR {
+			field.expr = c.pool.add_expr(ast.IntegerLiteral{ val = '${cur_val}' })
 			cur_val += 1
 			continue
 		}
 
-		if not (field.expr is ast.IntegerLiteral) {
+		field_expr := c.pool.expr(field.expr)
+		if not (field_expr is ast.IntegerLiteral) {
 			c.error('enum field value must be an integer', field.pos)
 			continue
 		}
 
-		val := (field.expr as ast.IntegerLiteral).val.toI32()
+		val := (field_expr as ast.IntegerLiteral).val.toI32()
 		if val < cur_val {
 			c.error('enum field value must be greater than previous field', field.pos)
 			continue

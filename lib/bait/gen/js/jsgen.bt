@@ -188,11 +188,11 @@ fun (mut g Gen) write_default_value(typ ast.Type) {
 			sym := g.table.get_sym(typ)
 			if sym.kind == .array {
 				g.array_init(ast.ArrayInit{
-					exprs = []ast.Expr
+					exprs = []ast.ExprId
 				})
 			} else if sym.kind == .map {
 				g.map_init(ast.MapInit{
-					keys = []ast.Expr
+					keys = []ast.ExprId
 				})
 			} else if sym.kind == .struct_ {
 				g.write('new ${js_esc(sym.mix_name)}({})')
