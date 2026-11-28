@@ -1,0 +1,34 @@
+// SPDX-FileCopyrightText: Lukas Neubert <lukas.neubert@proton.me>
+// SPDX-License-Identifier: MIT
+
+fun expect_same[T](a T, b T) ! {
+	if a != b {
+		return error('differ')
+	}
+}
+
+fun test_void_result_without_return() {
+	expect_same(1, 1) or { assert false }
+	expect_same('a', 'a') or { assert false }
+
+	mut errs := 0
+	expect_same(1, 2) or { errs += 1 }
+	expect_same('a', 'b') or { errs += 1 }
+	assert errs == 2
+}
+
+fun ensure[T](a T, b T) ! {
+	if a == b {
+		return
+	}
+	return error('differ')
+}
+
+fun test_void_result_with_bare_return() {
+	ensure(1, 1) or { assert false }
+	ensure(true, true) or { assert false }
+	mut errs := 0
+	ensure(1, 2) or { errs += 1 }
+	ensure(true, false) or { errs += 1 }
+	assert errs == 2
+}

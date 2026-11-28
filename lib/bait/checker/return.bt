@@ -6,7 +6,18 @@ import bait.ast
 
 fun (mut c Checker) return_stmt(mut node ast.ReturnStmt) {
 	c.expected_type = c.table.unwrap_result(c.cur_fun.return_type)
-	expr_type := c.expr_id(node.expr)
+	// Generic functions are checked once per concrete type and the default return of a void result
+	// is added unchecked, so the value can already be wrapped. Check the wrapped value instead.
+	mut value := node.expr
+	mut is_wrapped := false
+	wrapper := c.pool.expr(node.expr)
+	if wrapper is ast.StructInit {
+		if wrapper.typ == ast.PLACEHOLDER_TYPE {
+			is_wrapped = true
+			value = if wrapper.fields.length > 0 { wrapper.fields[0].expr } else { ast.NO_EXPR }
+		}
+	}
+	expr_type := if value == ast.NO_EXPR { ast.VOID_TYPE } else { c.expr_id(value) }
 	node.typ = expr_type
 
 	if not c.check_types(expr_type, c.cur_fun.return_type) {
@@ -25,7 +36,7 @@ fun (mut c Checker) return_stmt(mut node ast.ReturnStmt) {
 	return_sym := c.table.get_sym(c.cur_fun.return_type)
 	if return_sym.kind == .result {
 		expr_sym := c.table.get_sym(expr_type)
-		if expr_sym.kind == .result {
+		if is_wrapped or expr_sym.kind == .result {
 			return
 		}
 

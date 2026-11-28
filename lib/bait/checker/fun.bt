@@ -70,10 +70,10 @@ fun (mut c Checker) fun_decl(mut node ast.FunDecl) {
 	}
 
 	if node.generic_names.length > 0 and c.cur_concrete_types.length == 0 {
-		// Instances are checked on a pooled copy with its own statement list, so the default
-		// return added by `fun_instance` never reaches the original that the gens emit
-		mut instance := node
-		instance.stmts = node.stmts.copy()
+		// The gens emit this original once per concrete type, so it needs the default return.
+		// Adding it before the copy is made also stops `fun_instance` from adding one per check.
+		c.add_default_return(mut node)
+		instance := node
 		c.file.generic_funs.push(c.pool.add_stmt(instance))
 		c.need_generic_resolve = true
 		return
@@ -104,18 +104,25 @@ fun (mut c Checker) fun_instance(mut node ast.FunDecl) {
 		c.error('missing return statement', node.pos)
 	}
 
-	// Void result: add default return for the generated code to work
-	if ret_sym.kind == .result and ret_sym.parent == ast.VOID_TYPE and not has_top_return {
-		node.stmts.push(c.pool.add_stmt(ast.ReturnStmt{
-			expr = c.pool.add_expr(ast.StructInit{
-				name = 'Result'
-			})
-		}))
-	}
+	c.add_default_return(mut node)
 
 	c.cur_fun = ast.FunDecl{
 		return_type = ast.VOID_TYPE
 	}
+}
+
+// Void result: add default return for the generated code to work
+fun (mut c Checker) add_default_return(mut node ast.FunDecl) {
+	ret_sym := c.table.get_sym(node.return_type)
+	if ret_sym.kind != .result or ret_sym.parent != ast.VOID_TYPE or c.has_toplevel_return(node.stmts) {
+		return
+	}
+
+	node.stmts.push(c.pool.add_stmt(ast.ReturnStmt{
+		expr = c.pool.add_expr(ast.StructInit{
+			name = 'Result'
+		})
+	}))
 }
 
 fun (mut c Checker) fun_params(params []ast.Param){

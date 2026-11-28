@@ -252,11 +252,13 @@ The transformer walks an `AnonFun` body with `t.stmt_id(node.decl)` when it reac
 reachable through no other path, so this happens exactly once); struct field defaults that are not
 lifted are transformed in place with `t.expr_id(field.expr)`.
 `File.generic_funs` holds ids of pooled *copies* of the generic `FunDecl`s, made by the checker with
-`mut instance := node` and an own `instance.stmts = node.stmts.copy()`. `resolve_generics_funs` checks
-the copy once per concrete type through a smartcast `mut` local, so the default `ReturnStmt` that
-`fun_instance` appends lands in the copy only (once, it persists across resolve runs),
-while the original in `File.stmts`, which the gens emit, stays untouched. The body statements are shared
-by id, so their `global` fields hold the result of the last check.
+`instance := node`. `resolve_generics_funs` checks the copy once per concrete type through a smartcast
+`mut` local. The gens emit the original in `File.stmts` once per concrete type, so the default
+`ReturnStmt` of a void result is added to the original before the copy is made (`add_default_return`);
+the copy shares it and `fun_instance` adds none. The body statements are shared by id, so their `global`
+fields hold the result of the last check, and every rewrite the checker does in a body must tolerate
+being checked again: `return_stmt` recognizes its own typeless `Result` wrapper (also the unchecked
+default return) and checks the wrapped value instead of wrapping it twice.
 
 **Statement helpers that look at children.** `Stmt.pos(pool)` takes the pool (an `ExprStmt` has no own
 position). A bare `return` stores an `ast.Void{}` node (not `NO_EXPR`), the `else` branch of an `IfBranch`
