@@ -241,6 +241,9 @@ node (fact 6), never through a local copy of the array (fact 5).
 **Nested function declarations.** `AnonFun.decl` and `InterfaceDecl.methods` hold ids of `FunDecl` nodes
 that are only reachable through that field (never part of a statement list). Read them with
 `pool.stmt(id) as ast.FunDecl` (a copy, fine for reading; the body is walked through its ids).
+The transformer walks an `AnonFun` body with `t.stmt_id(node.decl)` when it reaches the expression (it is
+reachable through no other path, so this happens exactly once); struct field defaults that are not
+lifted are transformed in place with `t.expr_id(field.expr)`.
 `File.generic_funs` holds ids of pooled *copies* of the generic `FunDecl`s, made by the checker with
 `mut instance := node` and an own `instance.stmts = node.stmts.copy()`. `resolve_generics_funs` checks
 the copy once per concrete type through a smartcast `mut` local, so the default `ReturnStmt` that

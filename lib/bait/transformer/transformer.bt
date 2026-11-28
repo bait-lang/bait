@@ -71,7 +71,7 @@ fun (mut t Transformer) stmt(mut stmt ast.Stmt) ast.Stmt {
 
 fun (mut t Transformer) expr(mut expr ast.Expr) ast.Expr {
 	match expr {
-		ast.AnonFun {}
+		ast.AnonFun { t.stmt_id(expr.decl) }
 		ast.ArrayInit {}
 		ast.AsCast {}
 		ast.BlankIdent {}
@@ -342,6 +342,10 @@ fun (mut t Transformer) struct_decl(mut node ast.StructDecl) {
 
 	for mut field in node.fields {
 		if not t.needs_stmts(t.pool.expr(field.expr)) {
+			// Still transform the value in place, e.g. the body of an anonymous function
+			if field.expr != ast.NO_EXPR {
+				t.expr_id(field.expr)
+			}
 			continue
 		}
 

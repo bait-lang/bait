@@ -1,0 +1,59 @@
+// SPDX-FileCopyrightText: Lukas Neubert <lukas.neubert@proton.me>
+// SPDX-License-Identifier: MIT
+
+// Bodies of anonymous functions need the same lowering as named functions
+
+fun maybe_fail(fail bool) !i32 {
+	if fail {
+		return error('fail')
+	}
+	return 1
+}
+
+struct WithDefaultCb {
+	cb fun () i32 := fun () i32 {
+		mut sum := 0
+		for x in [1, 2] {
+			sum += x
+		}
+		return sum
+	}
+}
+
+fun test_for_in_loop() {
+	f := fun () i32 {
+		mut sum := 0
+		for x in [1, 2, 3] {
+			sum += x
+		}
+		return sum
+	}
+	assert f() == 6
+}
+
+fun test_or_block() {
+	f := fun (fail bool) i32 {
+		return maybe_fail(fail) or { 5 }
+	}
+	assert f(false) == 1
+	assert f(true) == 5
+}
+
+fun test_nested() {
+	f := fun () i32 {
+		g := fun () i32 {
+			mut sum := 0
+			for x in [4, 5] {
+				sum += x
+			}
+			return sum + maybe_fail(true) or { 10 }
+		}
+		return g()
+	}
+	assert f() == 19
+}
+
+fun test_struct_field_default() {
+	s := WithDefaultCb{}
+	assert s.cb() == 3
+}
