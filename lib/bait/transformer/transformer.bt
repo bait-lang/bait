@@ -16,6 +16,7 @@ pub struct Transformer {
 	mut match_subjects i32 // Counter for the variables of match subjects
 	mut for_in_containers i32 // Counter for the variables of for-in containers
 	mut for_loop_flags i32 // Counter for the first-iteration flags of classic for loops
+	mut target_vars i32 // Counter for the variables of assignment target parts
 }
 
 pub fun (mut t Transformer) transform_files(mut files []ast.File) {
@@ -171,6 +172,11 @@ fun (mut t Transformer) assign_stmt(mut node ast.AssignStmt) ast.Stmt {
 	t.expr_id(node.left)
 	t.expr_id(node.right)
 
+	// The gens write array and map elements with a set call that takes the new value
+	if node.op.is_math_assign() and t.pool.expr(node.left) is ast.IndexExpr {
+		return t.split_math_assign(mut node)
+	}
+
 	// JS: allow for correct integer rounding
 	if t.prefs.backend == .js and node.op == .div_assign {
 		node.op = .assign
@@ -191,6 +197,77 @@ fun (mut t Transformer) assign_stmt(mut node ast.AssignStmt) ast.Stmt {
 	}
 
 	return node
+}
+
+// `target op= val` becomes `target = target op (val)`.
+// Parts of the target that are not trivially pure are evaluated once into variables before:
+// `{ _tvN := index; arr[_tvN] = arr[_tvN] op (val) }`
+fun (mut t Transformer) split_math_assign(mut node ast.AssignStmt) ast.Stmt {
+	mut decls := []ast.StmtId
+	t.target_once(node.left, mut decls)
+
+	mut right := node.right
+	if t.pool.expr(right) is ast.InfixExpr {
+		right = t.pool.add_expr(ast.ParExpr{ expr = right })
+	}
+	// The read of the target gets its own handle sharing the target node
+	node.right = t.pool.add_expr(ast.InfixExpr{
+		op = node.op.math_from_assign()
+		left_type = node.left_type
+		right_type = node.right_type
+		left = t.pool.add_expr(t.pool.expr(node.left))
+		right = right
+	})
+	node.op = .assign
+
+	if decls.length == 0 {
+		return node
+	}
+	decls.push(t.pool.add_stmt(node))
+	return ast.Block{
+		stmts = decls
+	}
+}
+
+// Bind the parts of the (transformed) assignment target at `id` that are not trivially pure
+// to variables declared by `decls`, so the target can be read and written without evaluating them twice
+fun (mut t Transformer) target_once(id ast.ExprId, mut decls []ast.StmtId) {
+	mut expr := t.pool.expr(id)
+	match expr {
+		ast.IndexExpr {
+			expr.left = t.container_once(expr.left, expr.left_type, mut decls)
+			expr.index = t.bind_once(expr.index, expr.index_type, mut decls)
+		}
+		ast.SelectorExpr { expr.expr = t.container_once(expr.expr, expr.expr_type, mut decls) }
+		else {}
+	}
+}
+
+// A call result is a temporary value and can be bound like any other value.
+// Other containers must stay lvalues, only their parts are bound
+fun (mut t Transformer) container_once(id ast.ExprId, typ ast.Type, mut decls []ast.StmtId) ast.ExprId {
+	if t.pool.expr(id) is ast.CallExpr {
+		return t.bind_once(id, typ, mut decls)
+	}
+	t.target_once(id, mut decls)
+	return id
+}
+
+// Return `id` if it is trivially pure. Otherwise declare a variable with its value and return an `Ident` of it
+fun (mut t Transformer) bind_once(id ast.ExprId, typ ast.Type, mut decls []ast.StmtId) ast.ExprId {
+	if t.is_pure(t.pool.expr(id)) {
+		return id
+	}
+	t.target_vars += 1
+	name := '_tv${t.target_vars}'
+	decls.push(t.pool.add_stmt(ast.AssignStmt{
+		op = .decl_assign
+		left_type = typ
+		right_type = typ
+		left = t.pool.add_expr(ast.Ident{ name = name })
+		right = id
+	}))
+	return t.pool.add_expr(ast.Ident{ name = name })
 }
 
 fun (mut t Transformer) const_decl(node ast.ConstDecl) ast.Stmt {

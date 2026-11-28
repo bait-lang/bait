@@ -201,9 +201,12 @@ fun (mut g Gen) index_expr(node ast.IndexExpr) {
 		if g.is_lhs_assign and not node.is_selector {
 			g.is_array_map_set = true
 			g.write('map_set((Map*)&')
+			// The container of a nested element is read, e.g. `a[i]` of `a[i][j] = x`
+			g.is_lhs_assign = false
 			g.expr(g.pool.expr(node.left))
 			g.write(', ')
 			g.expr(g.pool.expr(node.index))
+			g.is_lhs_assign = true
 			g.write(', (${val_type_str}[])')
 		} else {
 			// Like JS, reading a missing key inserts the default value
@@ -223,9 +226,12 @@ fun (mut g Gen) index_expr(node ast.IndexExpr) {
 		if g.is_lhs_assign and not node.is_selector {
 			g.is_array_map_set = true
 			g.write('Array_set(&')
+			// The container of a nested element is read, e.g. `a[i]` of `a[i][j] = x`
+			g.is_lhs_assign = false
 			g.expr(g.pool.expr(node.left))
 			g.write(', ')
 			g.expr(g.pool.expr(node.index))
+			g.is_lhs_assign = true
 			g.write(', (${elem_type_str}[])')
 		} else {
 			g.write('(*(${elem_type_str}*)(Array_get(')

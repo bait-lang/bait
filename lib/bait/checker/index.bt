@@ -13,6 +13,7 @@ fun (mut c Checker) index_expr(mut node ast.IndexExpr) ast.Type {
 	c.is_index = true
 	mut index_expr := c.pool.expr(node.index)
 	idx_type := c.expr(mut index_expr)
+	node.index_type = idx_type
 	c.is_index = was_index
 
 	sym := c.table.get_sym(node.left_type)

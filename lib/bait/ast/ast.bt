@@ -351,6 +351,7 @@ pub struct IfBranch {
 pub struct IndexExpr {
 	global is_selector bool
 	global left_type Type
+	global index_type Type
 	global left ExprId
 	global index ExprId
 	pub pos token.Pos

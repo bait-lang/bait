@@ -218,6 +218,11 @@ assign the parameter itself (`expr = ...`).
   because the gens read the container in the loop head and in every iteration's value declaration.
   That value declaration (`val := container[i]`) is inserted after the body is transformed and is not
   walked itself, since it shares the container id.
+  The gens write array and map elements with a set call taking the new value, so a compound assignment
+  to an element (`a[i] += x`) is split by the transformer (`split_math_assign`) into
+  `a[i] = a[i] + (x)`, where the read is a new id sharing the target node. Parts of the target that are
+  not trivially pure (indices, call results as containers) are bound first (`target_once`):
+  `Block{ _tvN := index; a[_tvN] = a[_tvN] + (x) }`.
 
 **Lists of handles.** `[]ExprId` fields are read element-wise through the pool. Replacing an element
 stores a new handle in the list (`node.exprs[i] = c.pool.add_expr(...)`); transforming one in place uses

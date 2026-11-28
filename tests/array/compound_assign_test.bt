@@ -1,0 +1,65 @@
+// SPDX-FileCopyrightText: Lukas Neubert <lukas.neubert@proton.me>
+// SPDX-License-Identifier: MIT
+
+struct Holder {
+	mut arr []i32
+}
+
+static index_calls := 0
+
+fun counted_index(i i32) i32 {
+	index_calls += 1
+	return i
+}
+
+fun test_compound_assign_element() {
+	mut a := [5, 6, 7, 8, 9]
+	a[0] += 1
+	a[1] -= 2
+	a[2] *= 3
+	a[3] /= 3
+	a[4] %= 4
+	assert a == [6, 4, 21, 2, 1]
+
+	mut s := ['a']
+	s[0] += 'b'
+	assert s[0] == 'ab'
+
+	mut m := map{
+		'x': 1
+	}
+	m['x'] += 2
+	assert m['x'] == 3
+}
+
+fun test_compound_assign_right_side_is_grouped() {
+	mut a := [2, 12]
+	a[0] *= 1 + 2
+	a[1] /= 1 + 1
+	assert a == [6, 6]
+}
+
+fun test_compound_assign_nested_element() {
+	mut h := Holder{
+		arr = [1, 2]
+	}
+	h.arr[1] += 10
+	assert h.arr == [1, 12]
+
+	mut g := [[1, 2], [3, 4]]
+	g[1][0] += 10
+	assert g == [[1, 2], [13, 4]]
+}
+
+fun test_compound_assign_evaluates_index_once() {
+	index_calls = 0
+	mut a := [1, 2]
+	a[counted_index(1)] += 5
+	assert a == [1, 7]
+	assert index_calls == 1
+
+	mut g := [[1, 2], [3, 4]]
+	g[counted_index(0)][counted_index(1)] *= 3
+	assert g == [[1, 6], [3, 4]]
+	assert index_calls == 3
+}
