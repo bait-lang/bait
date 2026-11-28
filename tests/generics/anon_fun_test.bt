@@ -1,0 +1,45 @@
+// SPDX-FileCopyrightText: Lukas Neubert <lukas.neubert@proton.me>
+// SPDX-License-Identifier: MIT
+
+fun double_three[T](x T) i32 {
+	f := fun (a i32) i32 {
+		return a * 2
+	}
+	return f(3)
+}
+
+fun test_anon_fun_in_generic() {
+	assert double_three('a') == 6
+	assert double_three(1) == 6
+}
+
+fun nested_anon[T](x T) i32 {
+	f := fun (a i32) i32 {
+		g := fun (b i32) i32 {
+			return b + 1
+		}
+		return g(a) * 2
+	}
+	return f(3)
+}
+
+fun test_nested_anon_fun_in_generic() {
+	assert nested_anon('a') == 8
+	assert nested_anon(1) == 8
+}
+
+fun count_pushed[T](x T) i32 {
+	f := fun (n i32) i32 {
+		mut a := []T
+		for i := 0; i < n; i += 1 {
+			a.push(a.length as T)
+		}
+		return a.length
+	}
+	return f(2)
+}
+
+fun test_anon_fun_using_generic_type() {
+	assert count_pushed(1.5) == 2
+	assert count_pushed(1) == 2
+}
