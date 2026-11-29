@@ -1,0 +1,35 @@
+// SPDX-FileCopyrightText: Lukas Neubert <lukas.neubert@proton.me>
+// SPDX-License-Identifier: MIT
+
+// Arrays and maps with anonymous function types as element or value type
+
+fun seven() i32 {
+	return 7
+}
+
+fun test_array_of_funs() {
+	mut arr := []fun () i32
+	arr.push(seven)
+	arr.push(fun () i32 { return 8 })
+	assert arr.length == 2
+	assert arr[0]() == 7
+	assert arr[1]() == 8
+}
+
+fun test_nested_array_of_funs() {
+	nested := [[fun (n i32) i32 { return n * 3 }]]
+	assert nested[0][0](2) == 6
+
+	mut typed := [][]fun (n i32) i32
+	typed.push(nested[0])
+	assert typed[0][0](3) == 9
+}
+
+fun test_map_of_funs() {
+	mut m := map[string]fun () i32
+	m['seven'] = seven
+	assert m['seven']() == 7
+
+	mm := map{ 'a': [fun (s string) i32 { return s.length }] }
+	assert mm['a'][0]('abc') == 3
+}

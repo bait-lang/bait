@@ -6,6 +6,11 @@ pub fun (a Array) contains[T](val T) bool {
 	return a.index(val) >= 0
 }
 
+// `a[start..]` of a receiver that must be evaluated only once (see `Transformer.index_expr`)
+fun (a Array) slice_from(start i32) Array {
+	return a.slice(start, a.length)
+}
+
 pub fun (mut a Array) trim(new_len i32) {
 	if new_len < a.length {
 		a.length = new_len

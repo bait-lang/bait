@@ -1,0 +1,53 @@
+// SPDX-FileCopyrightText: Lukas Neubert <lukas.neubert@proton.me>
+// SPDX-License-Identifier: MIT
+
+fun step(mut log []string, name string, n i32) !i32 {
+	log.push(name)
+	if n < 0 {
+		return error('negative')
+	}
+	return n
+}
+
+fun test_or_in_if_cond_runs_after_previous_stmt() {
+	mut log := []string
+	log.push('before')
+	if (step(mut log, 'cond', 1) or { 0 }) == 1 {
+		log.push('then')
+	}
+	assert log == ['before', 'cond', 'then']
+}
+
+fun test_or_in_else_if_cond_runs_only_when_reached() {
+	mut log := []string
+	if log.length == 0 {
+		log.push('first')
+	} else if (step(mut log, 'cond', 1) or { 0 }) == 1 {
+		log.push('second')
+	}
+	assert log == ['first']
+
+	log = []string
+	if log.length > 0 {
+		log.push('first')
+	} else if (step(mut log, 'a', -1) or { 0 }) == 1 {
+		log.push('second')
+	} else if (step(mut log, 'b', 2) or { 0 }) == 2 {
+		log.push('third')
+	} else {
+		log.push('else')
+	}
+	assert log == ['a', 'b', 'third']
+}
+
+fun test_or_in_else_if_cond_of_if_expr() {
+	mut log := []string
+	x := if log.length == 0 { 1 } else if (step(mut log, 'cond', 1) or { 0 }) == 1 { 2 } else { 3 }
+	assert x == 1
+	assert log.length == 0
+
+	log.push('before')
+	y := if log.length == 0 { 1 } else if (step(mut log, 'cond', -1) or { 1 }) == 1 { 2 } else { 3 }
+	assert y == 2
+	assert log == ['before', 'cond']
+}

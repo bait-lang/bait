@@ -27,7 +27,7 @@ fun (mut p Parser) if_match(is_expr bool) !ast.IfMatch {
 				has_else = true
 				stmts := p.parse_block()!
 				branches.push(ast.IfBranch{
-					cond = ast.InvalidExpr{}
+					cond = ast.NO_EXPR
 					stmts = stmts
 					pos = bpos
 				})
@@ -47,7 +47,7 @@ fun (mut p Parser) if_match(is_expr bool) !ast.IfMatch {
 		stmts := p.parse_block()!
 
 		branches.push(ast.IfBranch{
-			cond = cond
+			cond = p.pool.add_expr(cond)
 			stmts = stmts
 			pos = bpos
 		})
@@ -86,7 +86,7 @@ fun (mut p Parser) match_as_if_expr(is_expr bool) !ast.IfMatch {
 			has_else = true
 			stmts := p.parse_block()!
 			branches.push(ast.IfBranch{
-				cond = ast.InvalidExpr{}
+				cond = ast.NO_EXPR
 				stmts = stmts
 				pos = bpos
 			})
@@ -99,7 +99,7 @@ fun (mut p Parser) match_as_if_expr(is_expr bool) !ast.IfMatch {
 		stmts := p.parse_block()!
 
 		branches.push(ast.IfBranch{
-			cond = p.cond_list_to_infix(cond_left, right_conds, bpos)
+			cond = p.pool.add_expr(p.cond_list_to_infix(cond_left, right_conds, bpos))
 			stmts = stmts
 			pos = bpos
 		})
@@ -123,11 +123,11 @@ fun (mut p Parser) match_as_if_expr(is_expr bool) !ast.IfMatch {
 //   }
 // It's internal representation is equivalent to:
 //   if x == 1 or x == 2 or x == 3 { ... }
-fun (p Parser) cond_list_to_infix(left ast.Expr, right_conds []ast.Expr, pos token.Pos) ast.InfixExpr {
+fun (mut p Parser) cond_list_to_infix(left ast.Expr, right_conds []ast.Expr, pos token.Pos) ast.InfixExpr {
 	mut cond := ast.InfixExpr{
 		op = .eq
-		left = left
-		right = right_conds.last()
+		left = p.pool.add_expr(left)
+		right = p.pool.add_expr(right_conds.last())
 		is_match = true
 		pos = pos
 	}
@@ -136,14 +136,14 @@ fun (p Parser) cond_list_to_infix(left ast.Expr, right_conds []ast.Expr, pos tok
 	for i := right_conds.length - 2; i >= 0; i -= 1 {
 		cond = ast.InfixExpr{
 			op = .key_or
-			left = ast.InfixExpr{
+			left = p.pool.add_expr(ast.InfixExpr{
 				op = .eq // In case of sumtype, op is changed to key_is by checker
-				left = left
-				right = right_conds[i]
+				left = p.pool.add_expr(left)
+				right = p.pool.add_expr(right_conds[i])
 				is_match = true
 				pos = pos
-			}
-			right = cond
+			})
+			right = p.pool.add_expr(cond)
 			pos = pos
 		}
 	}

@@ -10,7 +10,7 @@ type Stmt := AssertStmt | AssignStmt | Block | ConstDecl | EnumDecl | ExprStmt |
 type Expr := AnonFun | ArrayInit | AsCast | BlankIdent | BoolLiteral | CallExpr | CharLiteral | ComptimeVar | EnumVal | FloatLiteral | HashExpr | Ident | IfMatch | IndexExpr | InfixExpr | IntegerLiteral | MapInit | ParExpr | PrefixExpr | RangeExpr | SelectorExpr | StringLiteral | StringInterLiteral | StructInit | TmpVar | TypeOf | Void | InvalidExpr
 
 pub struct AssertStmt {
-	global expr Expr
+	global expr ExprId
 	pub pos token.Pos
 }
 
@@ -18,19 +18,19 @@ pub struct AssignStmt {
 	global left_type Type
 	global right_type Type
 	global op token.Token
-	global left Expr
-	global right Expr
+	global left ExprId
+	global right ExprId
 	pub pos token.Pos
 }
 
 pub struct Block {
-	global stmts []Stmt
+	global stmts []StmtId
 	pub pos token.Pos
 }
 
 pub struct ConstDecl {
 	pub name string
-	global expr Expr := InvalidExpr{}
+	global expr ExprId
 	pub pos token.Pos
 	pub lang Language
 	global typ Type
@@ -44,29 +44,29 @@ pub struct EnumDecl {
 }
 
 pub struct EnumField {
-	global expr Expr
+	global expr ExprId
 	pub name string
 	pub pos token.Pos
 }
 
 pub struct ExprStmt {
-	global expr Expr
+	global expr ExprId
 	global typ Type
 }
 
 pub struct ForLoop {
 	pub label string
-	global cond Expr
-	global stmts []Stmt
+	global cond ExprId
+	global stmts []StmtId
 	pub pos token.Pos
 }
 
 pub struct ForClassicLoop {
 	pub label string
-	global init Stmt
-	global cond Expr
-	global inc Stmt
-	global stmts []Stmt
+	global init StmtId
+	global cond ExprId
+	global inc StmtId
+	global stmts []StmtId
 	pub pos token.Pos
 }
 
@@ -74,15 +74,15 @@ pub struct ForInLoop {
 	global expr_type Type
 	global val_type Type
 	pub label string
-	pub idxvar Expr // TmpVar | Ident
+	pub idxvar ExprId // TmpVar | Ident
 	pub valvar Ident
-	global expr Expr
-	global stmts []Stmt
+	global expr ExprId
+	global stmts []StmtId
 	pub pos token.Pos
 }
 
 pub struct AnonFun {
-	global decl FunDecl
+	global decl StmtId // FunDecl
 	pub typ Type
 	pub pos token.Pos
 }
@@ -100,7 +100,7 @@ pub struct FunDecl {
 	global typ Type
 	global is_method bool
 	global noreturn bool
-	global stmts []Stmt
+	global stmts []StmtId
 	global generic_names []string
 }
 
@@ -117,9 +117,9 @@ pub fun (p Param) is_ref() bool {
 }
 
 // Whether `e` denotes a storage location that can be referenced
-pub fun is_lvalue(e Expr) bool {
+pub fun is_lvalue(p &Pool, e Expr) bool {
 	if e is ParExpr {
-		return is_lvalue(e.expr)
+		return is_lvalue(p, p.expr(e.expr))
 	}
 	if e is PrefixExpr {
 		return e.op == .mul
@@ -140,7 +140,7 @@ pub struct LoopControlStmt {
 pub struct StaticDecl {
 	global typ Type
 	pub name string
-	global expr Expr
+	global expr ExprId
 	pub pos token.Pos
 }
 
@@ -148,13 +148,13 @@ pub struct InterfaceDecl {
 	pub lang Language
 	pub name string
 	pub typ Type
-	pub methods []FunDecl
+	pub methods []StmtId // FunDecl
 	pub fields []StructField
 	pub pos token.Pos
 }
 
 pub struct ReturnStmt {
-	global expr Expr
+	global expr ExprId
 	global typ Type
 	pub pos token.Pos
 }
@@ -172,7 +172,7 @@ pub struct StructDecl {
 pub struct StructField {
 	pub name string
 	pub typ Type
-	global expr Expr := InvalidExpr{}
+	global expr ExprId
 	global expr_type Type // Type of the default value, set by the checker
 	pub pos token.Pos
 	pub is_mut bool
@@ -192,16 +192,16 @@ pub struct TypeDecl {
 pub struct ArrayInit {
 	global typ Type
 	global elem_type Type
-	global exprs []Expr
+	global exprs []ExprId
 	global expr_types []Type
-	global length_expr Expr := InvalidExpr{}
-	global cap_expr Expr := InvalidExpr{}
+	global length_expr ExprId
+	global cap_expr ExprId
 	pub pos token.Pos
 }
 
 pub struct AsCast {
 	global expr_type Type
-	global expr Expr
+	global expr ExprId
 	pub target Type
 	pub pos token.Pos
 }
@@ -223,7 +223,7 @@ pub struct CallExpr {
 	global return_type Type
 	global left_type Type
 	global elem_type Type // Element type of the receiver, for builtin array methods
-	global left Expr := InvalidExpr{}
+	global left ExprId
 	global concrete_types []Type
 	global inst_types map[string][]Type
 	global is_field bool
@@ -252,6 +252,11 @@ pub fun (mut node CallExpr) register_inst_types(key string, conc []Type) {
 	node.inst_types[key] = copy
 }
 
+// Whether the callee is the expression `left`, e.g. `h[0]()`
+pub fun (node CallExpr) is_expr_call() bool {
+	return not node.is_method and node.left != NO_EXPR
+}
+
 pub fun (node CallExpr) full_name() string {
 	if node.pkg.length == 0 {
 		return node.name
@@ -263,7 +268,7 @@ pub fun (node CallExpr) full_name() string {
 pub struct CallArg {
 	global typ Type
 	global exp_type Type
-	global expr Expr
+	global expr ExprId
 	pub is_mut bool
 	global is_ref_param bool // The parameter takes a reference, see `Param.is_ref()`
 }
@@ -276,7 +281,7 @@ pub enum OrKind {
 
 pub struct OrBlock {
 	pub kind OrKind
-	global stmts []Stmt
+	global stmts []StmtId
 	pub uid string // UID for temporary variable
 }
 
@@ -332,22 +337,28 @@ pub struct IfMatch {
 	global ct_eval_branch i32 := -1
 	pub is_comptime bool
 	pub is_match bool // Note: match cannot be comptime
-	pub has_else bool
+	global has_else bool
 	global branches []IfBranch
+	// Type of the match subject. The transformer moves a subject that is not trivially pure
+	// into `subject`, which the gens evaluate once into the variable `subject_var`
+	global subject_type Type
+	global subject ExprId
+	global subject_var string
 	pub pos token.Pos
 }
 
 pub struct IfBranch {
-	global cond Expr
-	global stmts []Stmt
+	global cond ExprId
+	global stmts []StmtId
 	pub pos token.Pos
 }
 
 pub struct IndexExpr {
 	global is_selector bool
 	global left_type Type
-	global left Expr
-	global index Expr
+	global index_type Type
+	global left ExprId
+	global index ExprId
 	pub pos token.Pos
 }
 
@@ -355,8 +366,8 @@ pub struct InfixExpr {
 	global left_type Type
 	global right_type Type
 	global op token.Token
-	global right Expr
-	global left Expr
+	global right ExprId
+	global left ExprId
 	pub is_match bool
 	pub pos token.Pos
 }
@@ -371,34 +382,34 @@ pub struct MapInit {
 	global typ Type
 	global key_type Type
 	global val_type Type
-	global keys []Expr
-	global vals []Expr
+	global keys []ExprId
+	global vals []ExprId
 	global val_types []Type
 	pub pos token.Pos
 }
 
 // `(expr)`
 pub struct ParExpr {
-	global expr Expr
+	global expr ExprId
 	pub pos token.Pos
 }
 
 pub struct PrefixExpr {
 	global typ Type
 	pub op token.Token
-	global right Expr
+	global right ExprId
 	pub pos token.Pos
 }
 
 pub struct RangeExpr {
-	global low Expr
-	global high Expr
+	global low ExprId
+	global high ExprId
 	pub pos token.Pos
 }
 
 pub struct SelectorExpr {
 	global expr_type Type
-	global expr Expr
+	global expr ExprId
 	pub field_name string
 	pub pos token.Pos
 }
@@ -411,7 +422,7 @@ pub struct StringLiteral {
 
 pub struct StringInterLiteral {
 	pub vals []string
-	global exprs []Expr
+	global exprs []ExprId
 	global expr_types []Type
 	pub pos token.Pos
 }
@@ -426,7 +437,7 @@ pub struct StructInit {
 
 pub struct StructInitField {
 	pub name string
-	global expr Expr
+	global expr ExprId
 	global typ Type
 	pub pos token.Pos
 }
@@ -436,7 +447,7 @@ pub struct TmpVar {}
 
 pub struct TypeOf {
 	global typ Type
-	global expr Expr
+	global expr ExprId
 	pub pos token.Pos
 }
 
@@ -461,10 +472,10 @@ pub struct File {
 	global infos []errors.Message
 	global warnings []errors.Message
 	global errors []errors.Message
-	global generic_funs []FunDecl
+	global generic_funs []StmtId // Pooled FunDecl copies, one per generic function, checked per concrete type
 	pub path string
 	pub lang Language
 	pub pkg_name string // Full package name
 	pub imports []Import
-	global stmts []Stmt
+	global stmts []StmtId
 }

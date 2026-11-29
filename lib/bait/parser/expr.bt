@@ -7,7 +7,17 @@ import bait.token
 
 fun (mut p Parser) expr(precedence token.Precedence) !ast.Expr {
 	mut node := p.single_expr()!
-	for precedence < p.tok.precedence() {
+	for true {
+		// Call the result of an index or call expression, e.g. `h[0]()`, `get_fn()()`.
+		// A `(` on the next line starts a new expression
+		if p.tok == .lpar and p.line == p.prev_line and precedence < token.Precedence.index
+			and (node is ast.IndexExpr or node is ast.CallExpr) {
+			node = p.expr_call(node)!
+			continue
+		}
+		if not (precedence < p.tok.precedence()) {
+			break
+		}
 		if p.tok == .dot {
 			node = p.dot_expr(node)!
 		} else if p.tok == .dotdot {
@@ -118,8 +128,8 @@ fun (mut p Parser) array_init() !ast.ArrayInit{
 		typ := p.table.find_or_register_array(elem_type)
 
 		// Optional parameters, e.g. `[]i32{ length = 10 cap = 20 }`
-		mut length_expr := ast.InvalidExpr{} as ast.Expr
-		mut cap_expr := ast.InvalidExpr{} as ast.Expr
+		mut length_expr := ast.NO_EXPR
+		mut cap_expr := ast.NO_EXPR
 		if p.tok == .lcur {
 			p.next()
 			for p.tok != .rcur {
@@ -128,9 +138,9 @@ fun (mut p Parser) array_init() !ast.ArrayInit{
 				expr := p.expr(.lowest)!
 
 				if key == 'length' {
-					length_expr = expr
+					length_expr = p.pool.add_expr(expr)
 				} else if key == 'cap' {
-					cap_expr = expr
+					cap_expr = p.pool.add_expr(expr)
 				} else {
 					return error('invalid array init field: ${key}')
 				}
@@ -148,9 +158,9 @@ fun (mut p Parser) array_init() !ast.ArrayInit{
 	}
 
 	// Expressions init, e.g. `[1, 2, 3]`
-	mut exprs := []ast.Expr
+	mut exprs := []ast.ExprId
 	for p.tok != .rsqr {
-		exprs.push(p.expr(.lowest)!)
+		exprs.push(p.pool.add_expr(p.expr(.lowest)!))
 		if p.tok == .comma {
 			p.next()
 		}
@@ -169,7 +179,7 @@ fun (mut p Parser) as_cast(left ast.Expr) !ast.AsCast {
 	target := p.parse_type()!
 	return ast.AsCast{
 		target = target
-		expr = left
+		expr = p.pool.add_expr(left)
 		pos = pos
 	}
 }
@@ -228,7 +238,7 @@ fun (mut p Parser) dot_expr(left ast.Expr) !ast.Expr {
 
 	name := p.check_name()!
 	return ast.SelectorExpr{
-		expr = left
+		expr = p.pool.add_expr(left)
 		field_name = name
 		pos = pos
 	}
@@ -300,8 +310,8 @@ fun (mut p Parser) index_expr(left ast.Expr) !ast.IndexExpr {
 	p.skip(.semicolon)
 
 	return ast.IndexExpr{
-		left = left
-		index = index
+		left = p.pool.add_expr(left)
+		index = p.pool.add_expr(index)
 		pos = pos
 	}
 }
@@ -312,8 +322,8 @@ fun (mut p Parser) infix_expr(left ast.Expr) !ast.InfixExpr{
 	p.next()
 	right := p.expr(op_tok.precedence())!
 	return ast.InfixExpr{
-		left = left
-		right = right
+		left = p.pool.add_expr(left)
+		right = p.pool.add_expr(right)
 		op = op_tok
 		pos = pos
 	}
@@ -329,13 +339,13 @@ fun (mut p Parser) map_init() !ast.MapInit{
 			pos = pos
 		}
 	}
-	mut keys := []ast.Expr
-	mut vals := []ast.Expr
+	mut keys := []ast.ExprId
+	mut vals := []ast.ExprId
 	p.check(.lcur)!
 	for p.tok != .rcur {
-		keys.push(p.expr(.lowest)!)
+		keys.push(p.pool.add_expr(p.expr(.lowest)!))
 		p.check(.colon)!
-		vals.push(p.expr(.lowest)!)
+		vals.push(p.pool.add_expr(p.expr(.lowest)!))
 	}
 	p.next()
 	return ast.MapInit{
@@ -425,7 +435,7 @@ fun (mut p Parser) par_expr() !ast.ParExpr {
 	expr := p.expr(.lowest)!
 	p.check(.rpar)!
 	return ast.ParExpr{
-		expr = expr
+		expr = p.pool.add_expr(expr)
 		pos = pos
 	}
 }
@@ -437,7 +447,7 @@ fun (mut p Parser) prefix_expr() !ast.PrefixExpr{
 	right := p.expr(.prefix)!
 	return ast.PrefixExpr{
 		op = op
-		right = right
+		right = p.pool.add_expr(right)
 		pos = pos
 	}
 }
@@ -448,8 +458,8 @@ fun (mut p Parser) range_expr(low ast.Expr) !ast.RangeExpr {
 	high := if p.tok == .rsqr { ast.Void{} as ast.Expr } else { p.expr(.lowest)! }
 
 	return ast.RangeExpr{
-		low = low
-		high = high
+		low = p.pool.add_expr(low)
+		high = p.pool.add_expr(high)
 		pos = pos
 	}
 }
@@ -468,7 +478,7 @@ fun (mut p Parser) string_literal(lang ast.Language) !ast.Expr{
 
 	// Interpolated string
 	mut vals := []string
-	mut exprs := []ast.Expr
+	mut exprs := []ast.ExprId
 	for p.tok == .string {
 		vals.push(p.val)
 		p.next()
@@ -477,7 +487,7 @@ fun (mut p Parser) string_literal(lang ast.Language) !ast.Expr{
 		}
 		p.next()
 		p.check(.lcur)!
-		exprs.push(p.expr(.lowest)!)
+		exprs.push(p.pool.add_expr(p.expr(.lowest)!))
 	}
 	return ast.StringInterLiteral{
 		vals = vals
@@ -493,7 +503,7 @@ fun (mut p Parser) typeof_expr() !ast.TypeOf {
 	expr := p.expr(.lowest)!
 	p.check(.rpar)!
 	return ast.TypeOf{
-		expr = expr
+		expr = p.pool.add_expr(expr)
 		pos = pos
 	}
 }

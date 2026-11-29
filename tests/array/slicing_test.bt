@@ -24,3 +24,30 @@ fun test_slice_in_if_expr() {
 	b := if true { a[0 + 1..] } else { a }
 	assert b.length == 2
 }
+
+fun tail(a []i32) []i32 {
+	return a[1..]
+}
+
+fun test_slice_in_return_and_method_call() {
+	a := [1, 2, 3]
+	assert tail(a) == [2, 3]
+	assert a[1..].length == 2
+	assert not a[..2].contains(3)
+}
+
+static slice_calls := 0
+
+fun counted(i i32) []i32 {
+	slice_calls += 1
+	return [1, 2, 3][..i]
+}
+
+fun test_slice_evaluates_receiver_once() {
+	slice_calls = 0
+	assert counted(3)[1..] == [2, 3]
+	assert counted(3)[..] == [1, 2, 3]
+	assert counted(3)[..2] == [1, 2]
+	assert [counted(2)][0][1..] == [2]
+	assert slice_calls == 4
+}

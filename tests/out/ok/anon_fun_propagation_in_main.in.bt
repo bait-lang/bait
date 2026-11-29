@@ -1,0 +1,23 @@
+fun maybe(x i32) !i32 {
+	if x < 0 {
+		return error('neg')
+	}
+	return x
+}
+
+fun main() {
+	f := fun (x i32) !i32 {
+		return maybe(x)!
+	}
+	println(f(-1) or { 42 })
+	println(f(3) or { 42 })
+
+	nested := fun (x i32) !i32 {
+		inner := fun (y i32) !i32 {
+			return maybe(y)! + 1
+		}
+		return inner(x)! * 2
+	}
+	println(nested(-1) or { 5 })
+	println(nested(4) or { 5 })
+}

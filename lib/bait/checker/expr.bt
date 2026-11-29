@@ -44,6 +44,12 @@ fun (mut c Checker) expr(mut expr ast.Expr) ast.Type {
 	return t
 }
 
+// Check the expression stored in the pool at `id`
+fun (mut c Checker) expr_id(id ast.ExprId) ast.Type {
+	mut expr := c.pool.expr(id)
+	return c.expr(mut expr)
+}
+
 fun (mut c Checker) non_void_expr(mut expr ast.Expr) !ast.Type {
 	typ := c.expr(mut expr)
 
@@ -78,14 +84,14 @@ fun (mut c Checker) array_init(mut node ast.ArrayInit) ast.Type {
 		}
 
 		// Validate fields if present
-		if not (node.length_expr is ast.InvalidExpr) {
-			typ := c.expr(node.length_expr)
+		if node.length_expr != ast.NO_EXPR {
+			typ := c.expr_id(node.length_expr)
 			if not c.check_types(typ, ast.I32_TYPE) {
 				c.error('expected i32, got ${c.table.type_name(typ)}', node.pos)
 			}
 		}
-		if not (node.cap_expr is ast.InvalidExpr) {
-			typ := c.expr(node.cap_expr)
+		if node.cap_expr != ast.NO_EXPR {
+			typ := c.expr_id(node.cap_expr)
 			if not c.check_types(typ, ast.I32_TYPE) {
 				c.error('expected i32, got ${c.table.type_name(typ)}', node.pos)
 			}
@@ -96,7 +102,8 @@ fun (mut c Checker) array_init(mut node ast.ArrayInit) ast.Type {
 
 	// Expressions init
 	mut expr_types := []ast.Type
-	for i, mut e in node.exprs {
+	for i, id in node.exprs {
+		mut e := c.pool.expr(id)
 		typ := c.expr(mut e)
 		expr_types.push(typ)
 		if i == 0 {
@@ -117,7 +124,8 @@ fun (mut c Checker) as_cast(mut node ast.AsCast) ast.Type {
 	prev_expected := c.expected_type
 	c.expected_type = node.target
 
-	expr_type := c.expr(node.expr)
+	mut inner := c.pool.expr(node.expr)
+	expr_type := c.expr(mut inner)
 	node.expr_type = expr_type
 	expr_sym := c.table.get_sym(expr_type)
 
@@ -250,12 +258,13 @@ fun (mut c Checker) map_init(mut node ast.MapInit) ast.Type {
 
 	// Literal init
 	mut val_types := []ast.Type
-	for i, mut key in node.keys {
+	for i, key_id in node.keys {
+		mut key := c.pool.expr(key_id)
 		key_type := c.expr(mut key)
 		if i >= 1 {
 			c.expected_type = node.val_type
 		}
-		val_type := c.expr(node.vals[i])
+		val_type := c.expr_id(node.vals[i])
 		val_types.push(val_type)
 
 		if i == 0 {
@@ -266,7 +275,7 @@ fun (mut c Checker) map_init(mut node ast.MapInit) ast.Type {
 				c.error('expected key type ${c.table.type_name(node.key_type)}, got ${c.table.type_name(key_type)}', key.pos())
 			}
 			if not c.check_types(val_type, node.val_type) {
-				c.error('expected value type ${c.table.type_name(node.val_type)}, got ${c.table.type_name(val_type)}', node.vals[i].pos())
+				c.error('expected value type ${c.table.type_name(node.val_type)}, got ${c.table.type_name(val_type)}', c.pool.expr(node.vals[i]).pos())
 			}
 		}
 	}
@@ -276,7 +285,8 @@ fun (mut c Checker) map_init(mut node ast.MapInit) ast.Type {
 }
 
 fun (mut c Checker) par_expr(mut node ast.ParExpr) ast.Type {
-	return c.expr(node.expr)
+	mut expr := c.pool.expr(node.expr)
+	return c.expr(mut expr)
 }
 
 fun (mut c Checker) prefix_expr(mut node ast.PrefixExpr) ast.Type {
@@ -287,7 +297,8 @@ fun (mut c Checker) prefix_expr(mut node ast.PrefixExpr) ast.Type {
 		return typ
 	}
 
-	typ := c.expr(node.right)
+	mut right := c.pool.expr(node.right)
+	typ := c.expr(mut right)
 	if typ == ast.ERROR_TYPE {
 		node.typ = typ
 		return typ
@@ -329,13 +340,12 @@ fun (mut c Checker) prefix_expr(mut node ast.PrefixExpr) ast.Type {
 }
 
 fun (mut c Checker) selector_expr(mut node ast.SelectorExpr) ast.Type {
-	if node.expr is ast.IndexExpr {
-		mut expr := node.expr as ast.IndexExpr
-		expr.is_selector = true
-		node.expr = expr
+	mut inner := c.pool.expr(node.expr)
+	if inner is ast.IndexExpr {
+		inner.is_selector = true
 	}
 
-	node.expr_type = c.expr(node.expr)
+	node.expr_type = c.expr(mut inner)
 
 	if node.expr_type == ast.ERROR_TYPE {
 		return ast.ERROR_TYPE
@@ -385,15 +395,16 @@ fun (c Checker) string_literal(node ast.StringLiteral) ast.Type {
 
 // FIXME node should be mut
 fun (mut c Checker) string_inter_literal(mut node ast.StringInterLiteral) ast.Type {
-	for mut e in node.exprs {
-		typ := c.expr(mut e)
+	for id in node.exprs {
+		typ := c.expr_id(id)
 		node.expr_types.push(typ)
 	}
 	return ast.STRING_TYPE
 }
 
 fun (mut c Checker) type_of(mut node ast.TypeOf) ast.Type {
-	typ := c.expr(node.expr)
+	mut inner := c.pool.expr(node.expr)
+	typ := c.expr(mut inner)
 	node.typ = typ
 	return ast.STRING_TYPE
 }

@@ -7,18 +7,19 @@ import bait.context
 import bait.token
 
 fun (mut c Checker) decl_assign(mut node ast.AssignStmt) {
-	if node.left is ast.BlankIdent {
+	left_expr := c.pool.expr(node.left)
+	if left_expr is ast.BlankIdent {
 		// Note: Side types must be set for BlankIdent due to backend limitations
 		_ = c.decl_right_side(mut node)
 		return
 	}
 
-	if not (node.left is ast.Ident) {
+	if not (left_expr is ast.Ident) {
 		c.error('cannot declare a variable with a non-identifier', node.pos)
 		return
 	}
 
-	left := node.left as ast.Ident
+	left := left_expr as ast.Ident
 
 	// Name shadowing
 	c.scope.expect_unknown(left.name) or {
@@ -40,11 +41,12 @@ fun (mut c Checker) decl_assign(mut node ast.AssignStmt) {
 		typ = typ
 		is_mut = left.is_mut
 	})
-	_ = c.expr(node.left)
+	_ = c.expr_id(node.left)
 }
 
 fun (mut c Checker) decl_right_side(mut node ast.AssignStmt) ast.Type {
-	typ := c.non_void_expr(node.right) or {
+	mut right := c.pool.expr(node.right)
+	typ := c.non_void_expr(mut right) or {
 		return ast.ERROR_TYPE
 	}
 
@@ -61,60 +63,62 @@ fun (mut c Checker) assign_stmt(mut node ast.AssignStmt) {
 	}
 
 	c.is_lhs_assign = true
-	node.left_type = c.expr(node.left)
+	node.left_type = c.expr_id(node.left)
 	c.is_lhs_assign = false
 
 	c.expected_type = node.left_type
-	node.right_type = c.expr(node.right)
+	node.right_type = c.expr_id(node.right)
 
 	if node.left_type == ast.ERROR_TYPE or node.right_type == ast.ERROR_TYPE {
 		return
 	}
 
-	if node.left is ast.BlankIdent {
+	left_expr := c.pool.expr(node.left)
+	if left_expr is ast.BlankIdent {
 		return
 	}
 
 	// Mutability check
-	if node.left is ast.Ident {
-		left := node.left as ast.Ident
+	if left_expr is ast.Ident {
+		left := left_expr as ast.Ident
 		if not left.is_mut {
 			c.error('cannot assign to immutable variable "${left.name}"', left.pos)
 			return
 		}
-	} else if node.left is ast.SelectorExpr {
-		mut left := node.left as ast.SelectorExpr
+	} else if left_expr is ast.SelectorExpr {
+		mut left := left_expr as ast.SelectorExpr
 		if not c.expect_field_mutable(left) {
 			return
 		}
 
-		for left.expr is ast.SelectorExpr {
-			left = left.expr as ast.SelectorExpr
+		for c.pool.expr(left.expr) is ast.SelectorExpr {
+			left = c.pool.expr(left.expr) as ast.SelectorExpr
 			if not c.expect_field_mutable(left) {
 				return
 			}
 		}
 
-		if left.expr is ast.Ident {
-			lident := left.expr as ast.Ident
+		left_root := c.pool.expr(left.expr)
+		if left_root is ast.Ident {
+			lident := left_root as ast.Ident
 			if not lident.is_mut {
 				c.error('cannot assign to field of immutable variable `${lident.name}`', node.pos)
 				return
 			}
 		} else {
-			c.warn_immutable_root(left.expr, 'assignment')
+			c.warn_immutable_root(left_root, 'assignment')
 		}
-	} else if node.left is ast.IndexExpr {
-		c.warn_immutable_root(node.left, 'assignment')
+	} else if left_expr is ast.IndexExpr {
+		c.warn_immutable_root(left_expr, 'assignment')
 	}
 
 	// Type check
 	if not c.check_types(node.right_type, node.left_type) {
 		if node.op.is_math_assign() and c.can_promote(node.right_type, node.left_type) {
-			node.right = ast.AsCast{
+			node.right = c.pool.add_expr(ast.AsCast{
 				expr = node.right
 				target = node.left_type
-			}
+			})
 			node.right_type = node.left_type
 			return
 		}

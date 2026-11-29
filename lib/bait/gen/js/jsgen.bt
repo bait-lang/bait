@@ -11,6 +11,7 @@ import bait.token
 struct Gen {
 	pref preference.Prefs
 	mut table &ast.Table
+	mut pool &ast.Pool
 	mut path string
 	mut pkg string
 	mut type_defs_out strings.Builder
@@ -39,10 +40,11 @@ struct Gen {
 	mut baithash string
 }
 
-pub fun gen(files []ast.File, table &ast.Table, pref preference.Prefs) string {
+pub fun gen(files []ast.File, table &ast.Table, pool &ast.Pool, pref preference.Prefs) string {
 	mut g := Gen{
 		pref = pref
 		table = table
+		pool = pool
 		indent = -1
 		empty_line = true
 		type_defs_out = strings.new_builder(100)
@@ -186,11 +188,11 @@ fun (mut g Gen) write_default_value(typ ast.Type) {
 			sym := g.table.get_sym(typ)
 			if sym.kind == .array {
 				g.array_init(ast.ArrayInit{
-					exprs = []ast.Expr
+					exprs = []ast.ExprId
 				})
 			} else if sym.kind == .map {
 				g.map_init(ast.MapInit{
-					keys = []ast.Expr
+					keys = []ast.ExprId
 				})
 			} else if sym.kind == .struct_ {
 				g.write('new ${js_esc(sym.mix_name)}({})')

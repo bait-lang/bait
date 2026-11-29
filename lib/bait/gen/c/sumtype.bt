@@ -195,9 +195,10 @@ fun (mut g Gen) sum_unwrap(expr ast.Expr, sum ast.Type, target ast.Type) {
 
 // `x is Variant`
 fun (mut g Gen) sum_is(node ast.InfixExpr) {
-	sum := g.unsmartcast_type(node.left, node.left_type)
+	left := g.pool.expr(node.left)
+	sum := g.unsmartcast_type(left, node.left_type)
 	op := if sum.get_nr_amp() > 0 { '->' } else { '.' }
 	g.write('(')
-	g.raw_sum_expr(node.left)
+	g.raw_sum_expr(left)
 	g.write('${op}typ == ${node.right_type.idx()})')
 }

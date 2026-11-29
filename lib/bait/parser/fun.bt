@@ -155,12 +155,12 @@ fun (mut p Parser) anon_fun() !ast.AnonFun{
 	typ := p.table.find_or_register_fun(param_types, return_type, true)
 	stmts := p.parse_block()!
 	return ast.AnonFun{
-		decl = ast.FunDecl{
+		decl = p.pool.add_stmt(ast.FunDecl{
 			name = '_anon_${p.file_uid}_${p.lexer.offset()}'
 			params = params
 			return_type = return_type
 			stmts = stmts
-		}
+		})
 		typ = typ
 		pos = pos
 	}
@@ -220,8 +220,25 @@ fun (mut p Parser) method_call(left ast.Expr) !ast.CallExpr {
 
 	return ast.CallExpr{
 		is_method = true
-		left = left
+		left = p.pool.add_expr(left)
 		name = name
+		args = args
+		or_block = or_block
+		pos = pos
+	}
+}
+
+// Call of an arbitrary callee expression, e.g. `h[0]()`
+fun (mut p Parser) expr_call(callee ast.Expr) !ast.CallExpr {
+	pos := p.pos()
+	p.check(.lpar)!
+	args := p.call_args()!
+	p.check(.rpar)!
+
+	or_block := p.or_block()!
+
+	return ast.CallExpr{
+		left = p.pool.add_expr(callee)
 		args = args
 		or_block = or_block
 		pos = pos
@@ -234,7 +251,7 @@ fun (mut p Parser) call_args() ![]ast.CallArg {
 		is_mut := p.tok == .key_mut
 		args.push(ast.CallArg{
 			is_mut = is_mut // FIXME: gen mixes up order of code here and puts result before
-			expr = p.expr(.lowest)!
+			expr = p.pool.add_expr(p.expr(.lowest)!)
 		})
 		if p.tok != .rpar {
 			if p.tok == .eof {

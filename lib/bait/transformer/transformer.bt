@@ -8,10 +8,15 @@ import bait.preference
 
 pub struct Transformer {
 	prefs preference.Prefs
+	mut pool &ast.Pool
 	gen_ctx &context.GenContext
 	mut path string
 	mut pkg string
-	mut default_funs []ast.Stmt // Functions lifted from struct field defaults
+	mut default_funs []ast.StmtId // Functions lifted from struct field defaults
+	mut match_subjects i32 // Counter for the variables of match subjects
+	mut for_in_containers i32 // Counter for the variables of for-in containers
+	mut for_loop_flags i32 // Counter for the first-iteration flags of classic for loops
+	mut target_vars i32 // Counter for the variables of assignment target parts
 }
 
 pub fun (mut t Transformer) transform_files(mut files []ast.File) {
@@ -19,10 +24,10 @@ pub fun (mut t Transformer) transform_files(mut files []ast.File) {
 		t.path = file.path
 		t.pkg = file.pkg_name
 
-		t.stmts(mut file.stmts)
+		t.stmts(file.stmts)
 
 		file.stmts.push_many(t.default_funs)
-		t.default_funs = []ast.Stmt
+		t.default_funs = []ast.StmtId
 	}
 
 	if t.prefs.is_test {
@@ -30,32 +35,37 @@ pub fun (mut t Transformer) transform_files(mut files []ast.File) {
 	}
 }
 
-pub fun (mut t Transformer) stmts(mut stmts []ast.Stmt) {
-	// TODO js: fix crash with InvalidExpr
-	// for mut stmt in stmts {
-	// 	stmt = t.stmt(mut stmt)
-	// }
-
-	for i := 0; i < stmts.length; i += 1 {
-		stmts[i] = t.stmt(mut stmts[i])
+pub fun (mut t Transformer) stmts(stmts []ast.StmtId) {
+	for id in stmts {
+		t.stmt_id(id)
 	}
+}
+
+// Transform the statement stored at `id` and store the result back in place
+fun (mut t Transformer) stmt_id(id ast.StmtId) {
+	mut stmt := t.pool.stmt(id)
+	t.pool.set_stmt(id, t.stmt(mut stmt))
 }
 
 fun (mut t Transformer) stmt(mut stmt ast.Stmt) ast.Stmt {
 	match stmt {
 		ast.AssertStmt { return t.assert_stmt(mut stmt) }
 		ast.AssignStmt { return t.assign_stmt(mut stmt) }
-		ast.Block { t.stmts(mut stmt.stmts) }
+		ast.Block { t.stmts(stmt.stmts) }
 		ast.ConstDecl { return t.const_decl(stmt) }
-		ast.ExprStmt { stmt.expr = t.expr(mut stmt.expr) }
-		ast.EnumDecl {}
+		ast.ExprStmt { t.expr_id(stmt.expr) }
+		ast.EnumDecl {
+			for field in stmt.fields {
+				t.expr_id(field.expr)
+			}
+		}
 		ast.ForLoop { t.for_loop(mut stmt) }
-		ast.ForClassicLoop { t.for_classic_loop(mut stmt) }
+		ast.ForClassicLoop { return t.for_classic_loop(mut stmt) }
 		ast.ForInLoop { return t.for_in_loop(mut stmt) }
 		ast.FunDecl { return t.fun_decl(mut stmt) }
-		ast.StaticDecl {}
+		ast.StaticDecl { t.expr_id(stmt.expr) }
 		ast.IfMatch { t.if_match(mut stmt)}
-		ast.InterfaceDecl {}
+		ast.InterfaceDecl {} // Methods have no body
 		ast.LoopControlStmt {}
 		ast.ReturnStmt { t.return_stmt(mut stmt) }
 		ast.StructDecl { t.struct_decl(mut stmt) }
@@ -68,9 +78,13 @@ fun (mut t Transformer) stmt(mut stmt ast.Stmt) ast.Stmt {
 
 fun (mut t Transformer) expr(mut expr ast.Expr) ast.Expr {
 	match expr {
-		ast.AnonFun {}
-		ast.ArrayInit {}
-		ast.AsCast {}
+		ast.AnonFun { t.stmt_id(expr.decl) }
+		ast.ArrayInit {
+			t.exprs(expr.exprs)
+			t.expr_id(expr.length_expr)
+			t.expr_id(expr.cap_expr)
+		}
+		ast.AsCast { t.expr_id(expr.expr) }
 		ast.BlankIdent {}
 		ast.BoolLiteral {}
 		ast.CallExpr { t.call_expr(mut expr) }
@@ -84,45 +98,67 @@ fun (mut t Transformer) expr(mut expr ast.Expr) ast.Expr {
 		ast.IndexExpr { return t.index_expr(expr) }
 		ast.InfixExpr { t.infix_expr(mut expr) }
 		ast.IntegerLiteral {}
-		ast.MapInit {}
-		ast.ParExpr { expr.expr = t.expr(mut expr.expr) }
-		ast.PrefixExpr {}
-		ast.RangeExpr {}
-		ast.SelectorExpr {}
+		ast.MapInit {
+			t.exprs(expr.keys)
+			t.exprs(expr.vals)
+		}
+		ast.ParExpr { t.expr_id(expr.expr) }
+		ast.PrefixExpr { t.expr_id(expr.right) }
+		ast.RangeExpr {
+			t.expr_id(expr.low)
+			t.expr_id(expr.high)
+		}
+		ast.SelectorExpr { t.expr_id(expr.expr) }
 		ast.StringLiteral {}
-		ast.StringInterLiteral {}
+		ast.StringInterLiteral { t.exprs(expr.exprs) }
 		ast.StructInit { t.struct_init(mut expr) }
 		ast.TmpVar {}
-		ast.TypeOf {}
+		ast.TypeOf { t.expr_id(expr.expr) }
 		ast.Void {}
 		ast.InvalidExpr {}
 	}
 	return expr
 }
 
+// Transform the expression stored at `id` and store the result back in place.
+// An absent child (`ast.NO_EXPR`) is skipped.
+fun (mut t Transformer) expr_id(id ast.ExprId) {
+	if id == ast.NO_EXPR {
+		return
+	}
+	mut expr := t.pool.expr(id)
+	t.pool.set_expr(id, t.expr(mut expr))
+}
+
+fun (mut t Transformer) exprs(ids []ast.ExprId) {
+	for id in ids {
+		t.expr_id(id)
+	}
+}
+
 fun (mut t Transformer) assert_stmt(mut node ast.AssertStmt) ast.Stmt {
-	node.expr = t.expr(mut node.expr)
+	t.expr_id(node.expr)
 
 	if not t.prefs.is_test {
 		// `if !expr { panic("assert failed") }`
 		return ast.IfMatch{
 			branches = [
 				ast.IfBranch{
-					cond = ast.PrefixExpr{
+					cond = t.pool.add_expr(ast.PrefixExpr{
 						op = .key_not
-						right = ast.ParExpr{ expr = node.expr }
-					}
+						right = t.pool.add_expr(ast.ParExpr{ expr = node.expr })
+					})
 					stmts = [
-						ast.ExprStmt{
-							expr = ast.CallExpr{
+						t.pool.add_stmt(ast.ExprStmt{
+							expr = t.pool.add_expr(ast.CallExpr{
 								name = "panic"
 								args = [
 									ast.CallArg{
-										expr = ast.StringLiteral{ val = "assert failed" }
+										expr = t.pool.add_expr(ast.StringLiteral{ val = "assert failed" })
 									}
 								]
-							}
-						} as ast.Stmt
+							})
+						})
 					]
 				}
 			]
@@ -133,65 +169,254 @@ fun (mut t Transformer) assert_stmt(mut node ast.AssertStmt) ast.Stmt {
 }
 
 fun (mut t Transformer) assign_stmt(mut node ast.AssignStmt) ast.Stmt {
-	// JS: allow for correct integer rounding
-	if t.prefs.backend == .js and node.op == .div_assign {
-		node.op = .assign
-		node.right = ast.InfixExpr{
-			op = .div
-			left_type = node.left_type
-			left = node.left
-			right = node.right
-		}
+	t.expr_id(node.left)
+	t.expr_id(node.right)
+
+	// The gens write array and map elements with a set call that takes the new value.
+	// JS: `/` is wrapped in a conversion for correct integer rounding
+	if node.op.is_math_assign() and (t.pool.expr(node.left) is ast.IndexExpr or (t.prefs.backend == .js and node.op == .div_assign)) {
+		return t.split_math_assign(mut node)
 	}
 
-	node.left = t.expr(node.left)
-	node.right = t.expr(node.right)
-
-	if t.prefs.backend == .c and node.left is ast.BlankIdent {
+	if t.prefs.backend == .c and t.pool.expr(node.left) is ast.BlankIdent {
 		node.op = .decl_assign
 		return ast.Block{
-			stmts = [node as ast.Stmt]
+			stmts = [t.pool.add_stmt(node)]
 		}
 	}
 
 	return node
 }
 
-fun (t Transformer) const_decl(node ast.ConstDecl) ast.Stmt {
+// `target op= val` becomes `target = target op (val)` (for elements and JS `/=`).
+// Parts of the target that are not trivially pure are evaluated once into variables before:
+// `{ _tvN := index; arr[_tvN] = arr[_tvN] op (val) }`
+fun (mut t Transformer) split_math_assign(mut node ast.AssignStmt) ast.Stmt {
+	mut decls := []ast.StmtId
+	t.target_once(node.left, mut decls)
+
+	mut right := node.right
+	if t.pool.expr(right) is ast.InfixExpr {
+		right = t.pool.add_expr(ast.ParExpr{ expr = right })
+	}
+	// The read of the target gets its own handle sharing the target node
+	node.right = t.pool.add_expr(ast.InfixExpr{
+		op = node.op.math_from_assign()
+		left_type = node.left_type
+		right_type = node.right_type
+		left = t.pool.add_expr(t.pool.expr(node.left))
+		right = right
+	})
+	node.op = .assign
+
+	if decls.length == 0 {
+		return node
+	}
+	decls.push(t.pool.add_stmt(node))
+	return ast.Block{
+		stmts = decls
+	}
+}
+
+// Bind the parts of the (transformed) assignment target at `id` that are not trivially pure
+// to variables declared by `decls`, so the target can be read and written without evaluating them twice
+fun (mut t Transformer) target_once(id ast.ExprId, mut decls []ast.StmtId) {
+	mut expr := t.pool.expr(id)
+	match expr {
+		ast.IndexExpr {
+			expr.left = t.container_once(expr.left, expr.left_type, mut decls)
+			expr.index = t.bind_once(expr.index, expr.index_type, mut decls)
+		}
+		ast.SelectorExpr { expr.expr = t.container_once(expr.expr, expr.expr_type, mut decls) }
+		else {}
+	}
+}
+
+// A call result is a temporary value and can be bound like any other value.
+// Other containers must stay lvalues, only their parts are bound
+fun (mut t Transformer) container_once(id ast.ExprId, typ ast.Type, mut decls []ast.StmtId) ast.ExprId {
+	if t.pool.expr(id) is ast.CallExpr {
+		return t.bind_once(id, typ, mut decls)
+	}
+	t.target_once(id, mut decls)
+	return id
+}
+
+// Return `id` if it is trivially pure. Otherwise declare a variable with its value and return an `Ident` of it
+fun (mut t Transformer) bind_once(id ast.ExprId, typ ast.Type, mut decls []ast.StmtId) ast.ExprId {
+	if t.is_pure(t.pool.expr(id)) {
+		return id
+	}
+	t.target_vars += 1
+	name := '_tv${t.target_vars}'
+	decls.push(t.pool.add_stmt(ast.AssignStmt{
+		op = .decl_assign
+		left_type = typ
+		right_type = typ
+		left = t.pool.add_expr(ast.Ident{ name = name })
+		right = id
+	}))
+	return t.pool.add_expr(ast.Ident{ name = name })
+}
+
+fun (mut t Transformer) const_decl(node ast.ConstDecl) ast.Stmt {
 	if node.lang != .bait {
 		return ast.Void{}
 	}
 
+	t.expr_id(node.expr)
 	return node
 }
 
+// The gens emit the statements of a loop condition (or-blocks) in front of the loop, so they would
+// run only once. Such a condition is tested at the start of each iteration instead:
+// `for cond { ... }` becomes `for true { if !(cond) { break } ... }`.
+// `continue` and labels keep working, as they jump to the start of the same loop
 fun (mut t Transformer) for_loop(mut node ast.ForLoop) {
+	needs_stmts := t.needs_stmts(t.pool.expr(node.cond))
+	t.expr_id(node.cond)
 	t.stmts(node.stmts)
+	if needs_stmts {
+		node.stmts.insert(0, t.break_unless(node.cond))
+		node.cond = t.pool.add_expr(ast.BoolLiteral{ val = true })
+	}
 }
 
-// FIXME for all this file: args must be marked mut (missing error)
-fun (mut t Transformer) for_classic_loop(mut node ast.ForClassicLoop) {
-	_ = t.stmt(node.init)
-	_ = t.stmt(node.inc)
+// Statements of init, cond or inc (or-blocks) cannot be emitted inside the loop head.
+// An init that needs them is moved in front of the loop. A cond is tested at the start of the body
+// like in `for_loop`. An inc runs at the start of every iteration but the first, so `continue` still
+// reaches it: `{ init; _flN := true; for ; true; { if _flN { _flN = false } else { inc }; if !(cond) { break } ... } }`
+fun (mut t Transformer) for_classic_loop(mut node ast.ForClassicLoop) ast.Stmt {
+	init_needs_stmts := t.stmt_needs_stmts(t.pool.stmt(node.init))
+	cond_needs_stmts := t.needs_stmts(t.pool.expr(node.cond))
+	inc_needs_stmts := t.stmt_needs_stmts(t.pool.stmt(node.inc))
+
+	// Init and inc kept in the loop head are not replaced (e.g. by a Block)
+	if init_needs_stmts {
+		t.stmt_id(node.init)
+	} else {
+		mut init := t.pool.stmt(node.init)
+		_ = t.stmt(mut init)
+	}
+	t.expr_id(node.cond)
+	if inc_needs_stmts {
+		t.stmt_id(node.inc)
+	} else {
+		mut inc := t.pool.stmt(node.inc)
+		_ = t.stmt(mut inc)
+	}
 	t.stmts(node.stmts)
+
+	// Added after the body and the condition are transformed, as they reuse their ids
+	mut before := []ast.StmtId
+	if init_needs_stmts {
+		before.push(node.init)
+		node.init = t.pool.add_stmt(ast.Void{})
+	}
+	if cond_needs_stmts or inc_needs_stmts {
+		node.stmts.insert(0, t.break_unless(node.cond))
+		node.cond = t.pool.add_expr(ast.BoolLiteral{ val = true })
+	}
+	if inc_needs_stmts {
+		t.for_loop_flags += 1
+		name := '_fl${t.for_loop_flags}'
+		before.push(t.pool.add_stmt(ast.AssignStmt{
+			op = .decl_assign
+			left_type = ast.BOOL_TYPE
+			right_type = ast.BOOL_TYPE
+			left = t.pool.add_expr(ast.Ident{
+				name = name
+				is_mut = true
+			})
+			right = t.pool.add_expr(ast.BoolLiteral{ val = true })
+		}))
+		first_check := ast.IfMatch{
+			has_else = true
+			branches = [
+				ast.IfBranch{
+					cond = t.pool.add_expr(ast.Ident{ name = name })
+					stmts = [t.pool.add_stmt(ast.AssignStmt{
+						op = .assign
+						left_type = ast.BOOL_TYPE
+						right_type = ast.BOOL_TYPE
+						left = t.pool.add_expr(ast.Ident{ name = name })
+						right = t.pool.add_expr(ast.BoolLiteral{ val = false })
+					})]
+				}
+				ast.IfBranch{
+					stmts = [node.inc]
+				}
+			]
+		}
+		node.stmts.insert(0, t.pool.add_stmt(first_check))
+		node.inc = t.pool.add_stmt(ast.Void{})
+	}
+
+	if before.length == 0 {
+		return node
+	}
+	before.push(t.pool.add_stmt(node))
+	return ast.Block{
+		stmts = before
+	}
 }
 
-fun (mut t Transformer) for_in_loop(mut node ast.ForInLoop) ast.ForInLoop {
-	// `val := container[i]`
+// `if !(cond) { break }`, the condition must be transformed already
+fun (mut t Transformer) break_unless(cond ast.ExprId) ast.StmtId {
+	return t.pool.add_stmt(ast.IfMatch{
+		branches = [
+			ast.IfBranch{
+				cond = t.pool.add_expr(ast.PrefixExpr{
+					typ = ast.BOOL_TYPE
+					op = .key_not
+					right = t.pool.add_expr(ast.ParExpr{ expr = cond })
+				})
+				stmts = [t.pool.add_stmt(ast.LoopControlStmt{ kind = .key_break })]
+			}
+		]
+	})
+}
+
+// The gens read the container in the loop head and in the value declaration of every iteration.
+// A container that is not trivially pure is evaluated once into a variable before the loop:
+// `{ _fiN := container; for val in _fiN { ... } }`
+fun (mut t Transformer) for_in_loop(mut node ast.ForInLoop) ast.Stmt {
+	t.expr_id(node.expr)
+	mut container_decl := ast.NO_STMT
+	if not t.is_pure(t.pool.expr(node.expr)) {
+		t.for_in_containers += 1
+		name := '_fi${t.for_in_containers}'
+		container_decl = t.pool.add_stmt(ast.AssignStmt{
+			op = .decl_assign
+			left_type = node.expr_type
+			right_type = node.expr_type
+			left = t.pool.add_expr(ast.Ident{ name = name })
+			right = node.expr
+		})
+		node.expr = t.pool.add_expr(ast.Ident{ name = name })
+	}
+
+	t.stmts(node.stmts)
+
+	// `val := container[i]`, added after the body is transformed: it needs no lowering and
+	// shares the container id
 	val_decl := ast.AssignStmt{
 		op = .decl_assign
 		right_type = node.val_type
-		left = node.valvar
-		right = ast.IndexExpr{
+		left = t.pool.add_expr(node.valvar)
+		right = t.pool.add_expr(ast.IndexExpr{
 			left_type = node.expr_type
 			left = node.expr
 			index = node.idxvar
+		})
+	}
+	node.stmts.insert(0, t.pool.add_stmt(val_decl))
+
+	if container_decl != ast.NO_STMT {
+		return ast.Block{
+			stmts = [container_decl, t.pool.add_stmt(node)]
 		}
-	} as ast.Stmt
-	node.stmts.insert(0, val_decl)
-
-	t.stmts(node.stmts)
-
+	}
 	return node
 }
 
@@ -205,20 +430,120 @@ fun (mut t Transformer) fun_decl(mut node ast.FunDecl) ast.Stmt {
 }
 
 fun (mut t Transformer) if_match(mut node ast.IfMatch) {
+	if node.is_match {
+		t.match_subject_once(mut node)
+	} else if not node.is_comptime {
+		t.nest_else_if_with_stmts(mut node)
+	}
+
 	for mut branch in node.branches {
-		_ = t.expr(branch.cond)
+		t.expr_id(branch.cond)
 		t.stmts(branch.stmts)
 	}
 }
 
+// The gens emit the statements of a condition (or-blocks) in front of the whole if statement.
+// For an `else if` condition, that would run it before the first branch was even tested.
+// Such a branch and the following ones are nested into a new else branch:
+// `if a {} else if b {} else {}` becomes `if a {} else { if b {} else {} }`
+fun (mut t Transformer) nest_else_if_with_stmts(mut node ast.IfMatch) {
+	for i := 1; i < node.branches.length; i += 1 {
+		cond := node.branches[i].cond
+		if cond == ast.NO_EXPR or not t.needs_stmts(t.pool.expr(cond)) {
+			continue
+		}
+
+		rest := ast.IfMatch{
+			typ = node.typ
+			is_expr = node.is_expr
+			has_else = node.has_else
+			branches = node.branches[i..]
+			pos = node.branches[i].pos
+		}
+		mut rest_stmt := ast.NO_STMT
+		if node.is_expr {
+			rest_stmt = t.pool.add_stmt(ast.ExprStmt{
+				expr = t.pool.add_expr(rest)
+				typ = node.typ
+			})
+		} else {
+			rest_stmt = t.pool.add_stmt(rest)
+		}
+
+		mut branches := node.branches[..i]
+		branches.push(ast.IfBranch{
+			stmts = [rest_stmt]
+			pos = rest.pos
+		})
+		node.branches = branches
+		node.has_else = true
+		return
+	}
+}
+
+// The parser repeats the match subject in every condition (distinct ids sharing one node).
+// A subject that is not trivially pure must be evaluated only once: it is moved into
+// `node.subject` and every occurrence reads the variable `node.subject_var` instead.
+fun (mut t Transformer) match_subject_once(mut node ast.IfMatch) {
+	mut ids := []ast.ExprId
+	for branch in node.branches {
+		if branch.cond != ast.NO_EXPR {
+			ids.push_many(t.match_subject_ids(branch.cond))
+		}
+	}
+	if ids.length == 0 or t.is_pure(t.pool.expr(ids[0])) {
+		return
+	}
+
+	t.match_subjects += 1
+	node.subject_var = '_ms${t.match_subjects}'
+	node.subject = t.pool.add_expr(t.pool.expr(ids[0]))
+	t.expr_id(node.subject)
+	for id in ids {
+		t.pool.set_expr(id, ast.Ident{ name = node.subject_var })
+	}
+}
+
+// Whether evaluating `expr` more than once is unobservable and cheap
+fun (t Transformer) is_pure(expr ast.Expr) bool {
+	return match expr {
+		ast.BoolLiteral, ast.CharLiteral, ast.EnumVal, ast.FloatLiteral, ast.Ident, ast.IntegerLiteral, ast.StringLiteral { true }
+		ast.SelectorExpr { t.is_pure(t.pool.expr(expr.expr)) }
+		else { false }
+	}
+}
+
+// Ids of the match subject in a branch condition, in evaluation order
+fun (t Transformer) match_subject_ids(id ast.ExprId) []ast.ExprId {
+	cond := t.pool.expr(id)
+	if not (cond is ast.InfixExpr) {
+		return []ast.ExprId
+	}
+	infix := cond as ast.InfixExpr
+	if infix.is_match {
+		// The checker may wrap the subject in a cast
+		mut left := infix.left
+		for t.pool.expr(left) is ast.AsCast {
+			left = (t.pool.expr(left) as ast.AsCast).expr
+		}
+		return [left]
+	}
+	if infix.op == .key_or {
+		mut ids := t.match_subject_ids(infix.left)
+		ids.push_many(t.match_subject_ids(infix.right))
+		return ids
+	}
+	return []ast.ExprId
+}
+
 fun (mut t Transformer) return_stmt(mut node ast.ReturnStmt) {
-	_ = t.expr(node.expr)
+	t.expr_id(node.expr)
 }
 
 fun (mut t Transformer) call_expr(mut node ast.CallExpr) {
-	_ = t.expr(node.left)
-	for mut arg in node.args {
-		arg.expr = t.expr(arg.expr)
+	t.expr_id(node.left)
+	for arg in node.args {
+		t.expr_id(arg.expr)
 	}
 
 	if node.or_block.kind == .block {
@@ -226,31 +551,31 @@ fun (mut t Transformer) call_expr(mut node ast.CallExpr) {
 		//   `err := _t12.msg`
 		err_decl := ast.AssignStmt{
 			op = .decl_assign
-			left = ast.Ident{ name = "err" }
+			left = t.pool.add_expr(ast.Ident{ name = "err" })
 			left_type = ast.STRING_TYPE
 			right_type = ast.STRING_TYPE
-			right = ast.SelectorExpr{
-				expr = ast.Ident{ name = node.or_block.uid }
+			right = t.pool.add_expr(ast.SelectorExpr{
+				expr = t.pool.add_expr(ast.Ident{ name = node.or_block.uid })
 				field_name = "msg"
-			}
-		} as ast.Stmt
-		node.or_block.stmts.insert(0, err_decl)
+			})
+		}
+		node.or_block.stmts.insert(0, t.pool.add_stmt(err_decl))
 
 		// Last line: Set Result data
 		//   `_t12.data = <expr>`
-		last := node.or_block.stmts.last()
+		last := t.pool.stmt(node.or_block.stmts.last())
 		if last is ast.ExprStmt and last.typ != ast.VOID_TYPE {
 			idx := node.or_block.stmts.length - 1
-			node.or_block.stmts[idx] = ast.AssignStmt{
+			node.or_block.stmts[idx] = t.pool.add_stmt(ast.AssignStmt{
 				op = .assign
 				left_type = node.return_type
 				right_type = last.typ
-				left = ast.SelectorExpr{
-					expr = ast.Ident{ name = node.or_block.uid }
+				left = t.pool.add_expr(ast.SelectorExpr{
+					expr = t.pool.add_expr(ast.Ident{ name = node.or_block.uid })
 					field_name = "data"
-				}
+				})
 				right = last.expr
-			}
+			})
 		}
 
 		t.stmts(node.or_block.stmts)
@@ -265,7 +590,9 @@ fun (mut t Transformer) struct_decl(mut node ast.StructDecl) {
 	}
 
 	for mut field in node.fields {
-		if not needs_stmts(field.expr) {
+		if not t.needs_stmts(t.pool.expr(field.expr)) {
+			// Still transform the value in place, e.g. the body of an anonymous function
+			t.expr_id(field.expr)
 			continue
 		}
 
@@ -274,25 +601,25 @@ fun (mut t Transformer) struct_decl(mut node ast.StructDecl) {
 			name = name
 			return_type = field.expr_type
 			stmts = [
-				ast.ReturnStmt{
+				t.pool.add_stmt(ast.ReturnStmt{
 					expr = field.expr
 					typ = field.expr_type
-				} as ast.Stmt
+				})
 			]
 		}
-		t.stmts(mut decl.stmts)
-		t.default_funs.push(decl)
+		t.stmts(decl.stmts)
+		t.default_funs.push(t.pool.add_stmt(decl))
 
-		field.expr = ast.CallExpr{
+		field.expr = t.pool.add_expr(ast.CallExpr{
 			pkg = if t.pkg == 'main' or t.pkg == 'builtin' { '' } else { t.pkg }
 			name = name
 			return_type = field.expr_type
-		}
+		})
 	}
 }
 
 // Whether generating `expr` requires statements before the one using it
-fun needs_stmts(expr ast.Expr) bool {
+fun (t Transformer) needs_stmts(expr ast.Expr) bool {
 	if expr is ast.IfMatch {
 		return true
 	}
@@ -301,49 +628,50 @@ fun needs_stmts(expr ast.Expr) bool {
 		if node.or_block.kind != .none {
 			return true
 		}
-		if node.is_method and needs_stmts(node.left) {
+		if node.left != ast.NO_EXPR and t.needs_stmts(t.pool.expr(node.left)) {
 			return true
 		}
 		for arg in node.args {
-			if needs_stmts(arg.expr) {
+			if t.needs_stmts(t.pool.expr(arg.expr)) {
 				return true
 			}
 		}
 		return false
 	}
 	if expr is ast.ArrayInit {
-		return any_needs_stmts((expr as ast.ArrayInit).exprs)
+		node := expr as ast.ArrayInit
+		return t.any_needs_stmts(node.exprs) or t.needs_stmts(t.pool.expr(node.length_expr)) or t.needs_stmts(t.pool.expr(node.cap_expr))
 	}
 	if expr is ast.AsCast {
-		return needs_stmts((expr as ast.AsCast).expr)
+		return t.needs_stmts(t.pool.expr((expr as ast.AsCast).expr))
 	}
 	if expr is ast.IndexExpr {
 		node := expr as ast.IndexExpr
-		return needs_stmts(node.left) or needs_stmts(node.index)
+		return t.needs_stmts(t.pool.expr(node.left)) or t.needs_stmts(t.pool.expr(node.index))
 	}
 	if expr is ast.InfixExpr {
 		node := expr as ast.InfixExpr
-		return needs_stmts(node.left) or needs_stmts(node.right)
+		return t.needs_stmts(t.pool.expr(node.left)) or t.needs_stmts(t.pool.expr(node.right))
 	}
 	if expr is ast.MapInit {
 		node := expr as ast.MapInit
-		return any_needs_stmts(node.keys) or any_needs_stmts(node.vals)
+		return t.any_needs_stmts(node.keys) or t.any_needs_stmts(node.vals)
 	}
 	if expr is ast.ParExpr {
-		return needs_stmts((expr as ast.ParExpr).expr)
+		return t.needs_stmts(t.pool.expr((expr as ast.ParExpr).expr))
 	}
 	if expr is ast.PrefixExpr {
-		return needs_stmts((expr as ast.PrefixExpr).right)
+		return t.needs_stmts(t.pool.expr((expr as ast.PrefixExpr).right))
 	}
 	if expr is ast.SelectorExpr {
-		return needs_stmts((expr as ast.SelectorExpr).expr)
+		return t.needs_stmts(t.pool.expr((expr as ast.SelectorExpr).expr))
 	}
 	if expr is ast.StringInterLiteral {
-		return any_needs_stmts((expr as ast.StringInterLiteral).exprs)
+		return t.any_needs_stmts((expr as ast.StringInterLiteral).exprs)
 	}
 	if expr is ast.StructInit {
 		for field in (expr as ast.StructInit).fields {
-			if needs_stmts(field.expr) {
+			if t.needs_stmts(t.pool.expr(field.expr)) {
 				return true
 			}
 		}
@@ -351,9 +679,21 @@ fun needs_stmts(expr ast.Expr) bool {
 	return false
 }
 
-fun any_needs_stmts(exprs []ast.Expr) bool {
-	for expr in exprs {
-		if needs_stmts(expr) {
+// Whether generating the loop head statement `stmt` requires statements before the loop
+fun (t Transformer) stmt_needs_stmts(stmt ast.Stmt) bool {
+	if stmt is ast.AssignStmt {
+		node := stmt as ast.AssignStmt
+		return t.needs_stmts(t.pool.expr(node.left)) or t.needs_stmts(t.pool.expr(node.right))
+	}
+	if stmt is ast.ExprStmt {
+		return t.needs_stmts(t.pool.expr((stmt as ast.ExprStmt).expr))
+	}
+	return false
+}
+
+fun (t Transformer) any_needs_stmts(exprs []ast.ExprId) bool {
+	for id in exprs {
+		if t.needs_stmts(t.pool.expr(id)) {
 			return true
 		}
 	}
@@ -361,14 +701,41 @@ fun any_needs_stmts(exprs []ast.Expr) bool {
 }
 
 fun (mut t Transformer) struct_init(mut node ast.StructInit) {
-	for mut field in node.fields {
-		field.expr = t.expr(mut field.expr)
+	for field in node.fields {
+		t.expr_id(field.expr)
 	}
 }
 
-fun (t Transformer) index_expr(node ast.IndexExpr) ast.Expr {
-	if node.index is ast.RangeExpr {
-		idx := t.range_expr_on_left(mut node.index as ast.RangeExpr, node.left)
+fun (mut t Transformer) index_expr(node ast.IndexExpr) ast.Expr {
+	t.expr_id(node.left)
+	t.expr_id(node.index)
+
+	index := t.pool.expr(node.index)
+	if index is ast.RangeExpr {
+		// `f()[from..]` -> `f().slice_from(from)`: the receiver is the only read of `f()`,
+		// whereas `f().slice(from, f().length)` would evaluate it twice
+		range := index as ast.RangeExpr
+		if t.pool.expr(range.high) is ast.Void and not t.is_pure(t.pool.expr(node.left)) {
+			mut low := range.low
+			if t.pool.expr(low) is ast.Void {
+				low = t.pool.add_expr(ast.IntegerLiteral{ val = "0" })
+			}
+			return ast.CallExpr{
+				is_method = true
+				left = node.left
+				left_type = ast.ARRAY_TYPE
+				return_type = ast.ARRAY_TYPE
+				name = "slice_from"
+				args = [
+					ast.CallArg{
+						expr = low
+						typ = ast.I32_TYPE
+					},
+				]
+			}
+		}
+
+		idx := t.range_expr_on_left(range, node.left)
 
 		// `arr[from..to]` -> `arr.slice(from, to)`
 		return ast.CallExpr{
@@ -394,23 +761,29 @@ fun (t Transformer) index_expr(node ast.IndexExpr) ast.Expr {
 }
 
 fun (mut t Transformer) infix_expr(mut node ast.InfixExpr) {
-	node.left = t.expr(mut node.left)
-	node.right = t.expr(mut node.right)
+	t.expr_id(node.left)
+	t.expr_id(node.right)
 }
 
-fun (t Transformer) range_expr_on_left(mut node ast.RangeExpr, left ast.Expr) ast.RangeExpr {
+fun (mut t Transformer) range_expr_on_left(node ast.RangeExpr, left ast.ExprId) ast.RangeExpr {
 	// `[..x]` -> `[0..x]`
-	if node.low is ast.Void {
-		node.low = ast.IntegerLiteral{ val = "0" }
+	mut low := node.low
+	if t.pool.expr(low) is ast.Void {
+		low = t.pool.add_expr(ast.IntegerLiteral{ val = "0" })
 	}
 
 	// `[x..]` -> `[x..arr.length]`
-	if node.high is ast.Void {
-		node.high = ast.SelectorExpr{
+	mut high := node.high
+	if t.pool.expr(high) is ast.Void {
+		high = t.pool.add_expr(ast.SelectorExpr{
 			expr = left
 			field_name = "length"
-		}
+		})
 	}
 
-	return node
+	return ast.RangeExpr{
+		low = low
+		high = high
+		pos = node.pos
+	}
 }

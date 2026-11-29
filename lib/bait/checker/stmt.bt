@@ -6,10 +6,16 @@ import bait.ast
 import bait.context
 import bait.token
 
-fun (mut c Checker) stmts(mut stmts []ast.Stmt){
-	for mut stmt in stmts{
-		c.stmt(mut stmt)
+fun (mut c Checker) stmts(stmts []ast.StmtId){
+	for id in stmts{
+		c.stmt_id(id)
 	}
+}
+
+// Check the statement stored at `id` (read-modify pattern in one call)
+fun (mut c Checker) stmt_id(id ast.StmtId){
+	mut stmt := c.pool.stmt(id)
+	c.stmt(mut stmt)
 }
 
 fun (mut c Checker) stmt(mut stmt ast.Stmt){
@@ -32,7 +38,7 @@ fun (mut c Checker) stmt(mut stmt ast.Stmt){
 		ast.StructDecl { c.struct_decl(stmt) }
 		ast.TypeDecl { c.type_decl(stmt) }
 		else {
-			c.error('unexpected stmt', stmt.pos())
+			c.error('unexpected stmt', stmt.pos(c.pool))
 		}
 	}
 
@@ -41,7 +47,7 @@ fun (mut c Checker) stmt(mut stmt ast.Stmt){
 
 fun (mut c Checker) assert_stmt(mut node ast.AssertStmt){
 	c.can_smartcast = true
-	typ := c.expr(node.expr)
+	typ := c.expr_id(node.expr)
 	c.can_smartcast = false
 	if not c.check_types(typ, ast.BOOL_TYPE) {
 		c.error('assert must be of type bool', node.pos)
@@ -50,7 +56,7 @@ fun (mut c Checker) assert_stmt(mut node ast.AssertStmt){
 
 fun (mut c Checker) block(mut node ast.Block){
 	c.open_scope()
-	c.stmts(mut node.stmts)
+	c.stmts(node.stmts)
 	c.close_scope()
 }
 
@@ -59,14 +65,15 @@ fun (mut c Checker) const_decl(mut node ast.ConstDecl) {
 		return
 	}
 
-	node.typ = c.non_void_expr(node.expr) or {
+	mut expr := c.pool.expr(node.expr)
+	node.typ = c.non_void_expr(mut expr) or {
 		return
 	}
 	c.sema_ctx.scopes[c.pkg].update_type(node.name, node.typ)
 }
 
 fun (mut c Checker) expr_stmt(mut node ast.ExprStmt) {
-	mut expr := node.expr
+	mut expr := c.pool.expr(node.expr)
 	node.typ = c.expr(mut expr)
 
 	if c.expecting_expr {
@@ -76,7 +83,7 @@ fun (mut c Checker) expr_stmt(mut node ast.ExprStmt) {
 	// Warn if function call with return value is not used
 	if expr is ast.CallExpr {
 		if expr.return_type > ast.VOID_TYPE {
-			c.warn("use `_ = ${expr.full_name()}()` to explicitly ignore the return value", expr.pos)
+			c.warn("use `_ = ${c.pool.expr(node.expr).repr(c.pool)}` to explicitly ignore the return value", expr.pos)
 		}
 
 		return
@@ -108,18 +115,19 @@ fun (mut c Checker) enum_decl(mut node ast.EnumDecl) {
 			}
 		}
 
-		if field.expr is ast.InvalidExpr {
-			field.expr = ast.IntegerLiteral{ val = '${cur_val}' }
+		if field.expr == ast.NO_EXPR {
+			field.expr = c.pool.add_expr(ast.IntegerLiteral{ val = '${cur_val}' })
 			cur_val += 1
 			continue
 		}
 
-		if not (field.expr is ast.IntegerLiteral) {
+		field_expr := c.pool.expr(field.expr)
+		if not (field_expr is ast.IntegerLiteral) {
 			c.error('enum field value must be an integer', field.pos)
 			continue
 		}
 
-		val := (field.expr as ast.IntegerLiteral).val.toI32()
+		val := (field_expr as ast.IntegerLiteral).val.toI32()
 		if val < cur_val {
 			c.error('enum field value must be greater than previous field', field.pos)
 			continue
@@ -147,7 +155,7 @@ fun (mut c Checker) register_label(label string, pos token.Pos) {
 fun (mut c Checker) for_loop(mut node ast.ForLoop) {
 	c.open_scope()
 	c.register_label(node.label, node.pos)
-	_ = c.expr(node.cond)
+	_ = c.expr_id(node.cond)
 	loop_safe := c.is_loop
 	c.is_loop = true
 	c.stmts(node.stmts)
@@ -158,9 +166,9 @@ fun (mut c Checker) for_loop(mut node ast.ForLoop) {
 fun (mut c Checker) for_classic_loop(mut node ast.ForClassicLoop) {
 	c.open_scope()
 	c.register_label(node.label, node.pos)
-	c.stmt(node.init)
-	_ = c.expr(node.cond)
-	c.stmt(node.inc)
+	c.stmt_id(node.init)
+	_ = c.expr_id(node.cond)
+	c.stmt_id(node.inc)
 	loop_safe := c.is_loop
 	c.is_loop = true
 	c.stmts(node.stmts)
@@ -172,14 +180,14 @@ fun (mut c Checker) for_in_loop(mut node ast.ForInLoop) {
 	c.open_scope()
 	c.register_label(node.label, node.pos)
 
-	node.expr_type = c.expr(node.expr)
+	node.expr_type = c.expr_id(node.expr)
 
 	sym := c.table.get_sym(node.expr_type)
 	mut idx_type := ast.I32_TYPE
 	if sym.kind == .array {
 		node.val_type = (sym.info as ast.ArrayInfo).elem_type
 	} else if sym.kind == .map {
-		if node.idxvar is ast.TmpVar {
+		if c.pool.expr(node.idxvar) is ast.TmpVar {
 			c.error('iterate a map using `for key, val in mymap {}`', node.pos)
 		}
 
@@ -192,8 +200,8 @@ fun (mut c Checker) for_in_loop(mut node ast.ForInLoop) {
 		c.error('cannot iterate over ${sym.mix_name}', node.pos)
 	}
 
-	if node.idxvar is ast.Ident {
-		idxvar := node.idxvar as ast.Ident
+	if c.pool.expr(node.idxvar) is ast.Ident {
+		idxvar := c.pool.expr(node.idxvar) as ast.Ident
 		c.scope.register(idxvar.name, context.ScopeObject{typ = idx_type})
 	}
 	c.scope.register(node.valvar.name, context.ScopeObject{
@@ -202,7 +210,7 @@ fun (mut c Checker) for_in_loop(mut node ast.ForInLoop) {
 	})
 
 	if node.valvar.is_mut {
-		c.expect_mutable(node.expr)
+		c.expect_mutable(c.pool.expr(node.expr))
 	}
 
 	loop_safe := c.is_loop
@@ -214,7 +222,8 @@ fun (mut c Checker) for_in_loop(mut node ast.ForInLoop) {
 }
 
 fun (mut c Checker) static_decl(mut node ast.StaticDecl){
-	node.typ = c.non_void_expr(node.expr) or {
+	mut expr := c.pool.expr(node.expr)
+	node.typ = c.non_void_expr(mut expr) or {
 		return
 	}
 	c.sema_ctx.scopes[c.pkg].update_type(node.name, node.typ)

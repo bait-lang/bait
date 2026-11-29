@@ -55,16 +55,16 @@ fun (mut g Gen) array_init(node ast.ArrayInit){
 
 	if node.exprs.length == 0 {
 		g.write('new_array(')
-		if node.length_expr is ast.InvalidExpr {
+		if node.length_expr == ast.NO_EXPR {
 			g.write('0, ')
 		} else {
-			g.expr(node.length_expr)
+			g.expr(g.pool.expr(node.length_expr))
 			g.write(', ')
 		}
-		if node.cap_expr is ast.InvalidExpr {
+		if node.cap_expr == ast.NO_EXPR {
 			g.write('0, ')
 		} else {
-			g.expr(node.cap_expr)
+			g.expr(g.pool.expr(node.cap_expr))
 			g.write(', ')
 		}
 
@@ -75,8 +75,8 @@ fun (mut g Gen) array_init(node ast.ArrayInit){
 	len := node.exprs.length
 	g.write('new_array_from_c(${len}, ${len}, sizeof(${elem_type}), (${elem_type}[${len}]){')
 	g.indent += 1
-	for i, expr in node.exprs {
-		g.expr_value(expr, node.expr_types[i], node.elem_type)
+	for i, id in node.exprs {
+		g.expr_value(g.pool.expr(id), node.expr_types[i], node.elem_type)
 		g.write(', ')
 	}
 	g.indent -= 1
@@ -93,14 +93,14 @@ fun (mut g Gen) map_init(node ast.MapInit) {
 	len := node.keys.length
 	g.write('new_map_from_c(${len}, sizeof(${val_type_str}), (string[${len}]){')
 	for i, key in node.keys {
-		g.expr_to_string(key, node.key_type)
+		g.expr_to_string(g.pool.expr(key), node.key_type)
 		if i < len - 1 {
 			g.write(', ')
 		}
 	}
 	g.write('}, (${val_type_str}[${len}]){')
 	for i, val in node.vals {
-		g.expr_value(val, node.val_types[i], node.val_type)
+		g.expr_value(g.pool.expr(val), node.val_types[i], node.val_type)
 		if i < len - 1 {
 			g.write(', ')
 		}
@@ -109,20 +109,21 @@ fun (mut g Gen) map_init(node ast.MapInit) {
 }
 
 fun (mut g Gen) as_cast(node ast.AsCast) {
+	inner := g.pool.expr(node.expr)
 	if g.concrete_sym(node.target).kind == .sum_type {
-		g.expr_as(node.expr, node.expr_type, node.target)
+		g.expr_as(inner, node.expr_type, node.target)
 		return
 	}
 
-	from := g.unsmartcast_type(node.expr, node.expr_type)
+	from := g.unsmartcast_type(inner, node.expr_type)
 	if g.concrete_sym(from).kind == .sum_type {
-		g.sum_unwrap(node.expr, from, node.target)
+		g.sum_unwrap(inner, from, node.target)
 		return
 	}
 
 	type_str := g.typ(node.target)
 	g.write('(${type_str})(')
-	g.expr(node.expr)
+	g.expr(inner)
 	g.write(')')
 }
 
@@ -200,17 +201,20 @@ fun (mut g Gen) index_expr(node ast.IndexExpr) {
 		if g.is_lhs_assign and not node.is_selector {
 			g.is_array_map_set = true
 			g.write('map_set((Map*)&')
-			g.expr(node.left)
+			// The container of a nested element is read, e.g. `a[i]` of `a[i][j] = x`
+			g.is_lhs_assign = false
+			g.expr(g.pool.expr(node.left))
 			g.write(', ')
-			g.expr(node.index)
+			g.expr(g.pool.expr(node.index))
+			g.is_lhs_assign = true
 			g.write(', (${val_type_str}[])')
 		} else {
 			// Like JS, reading a missing key inserts the default value
 			init_fun := g.map_init_fun(info.val_type)
 			g.write('(*(${val_type_str}*)(map_get_or_init(&')
-			g.expr(node.left)
+			g.expr(g.pool.expr(node.left))
 			g.write(', ')
-			g.expr(node.index)
+			g.expr(g.pool.expr(node.index))
 			g.write(', ${init_fun})))')
 		}
 		return
@@ -222,15 +226,18 @@ fun (mut g Gen) index_expr(node ast.IndexExpr) {
 		if g.is_lhs_assign and not node.is_selector {
 			g.is_array_map_set = true
 			g.write('Array_set(&')
-			g.expr(node.left)
+			// The container of a nested element is read, e.g. `a[i]` of `a[i][j] = x`
+			g.is_lhs_assign = false
+			g.expr(g.pool.expr(node.left))
 			g.write(', ')
-			g.expr(node.index)
+			g.expr(g.pool.expr(node.index))
+			g.is_lhs_assign = true
 			g.write(', (${elem_type_str}[])')
 		} else {
 			g.write('(*(${elem_type_str}*)(Array_get(')
-			g.expr(node.left)
+			g.expr(g.pool.expr(node.left))
 			g.write(', ')
-			g.expr(node.index)
+			g.expr(g.pool.expr(node.index))
 			g.write(')))')
 		}
 		return
@@ -238,16 +245,16 @@ fun (mut g Gen) index_expr(node ast.IndexExpr) {
 
 	if sym.kind == .string {
 		g.write('string_get(')
-		g.expr(node.left)
+		g.expr(g.pool.expr(node.left))
 		g.write(', ')
-		g.expr(node.index)
+		g.expr(g.pool.expr(node.index))
 		g.write(')')
 		return
 	}
 
-	g.expr(node.left)
+	g.expr(g.pool.expr(node.left))
 	g.write('[')
-	g.expr(node.index)
+	g.expr(g.pool.expr(node.index))
 	g.write(']')
 }
 
@@ -266,9 +273,9 @@ fun (mut g Gen) infix_expr(node ast.InfixExpr) {
 		}
 		g.write(c_esc(lsym.mix_name + '_' + overload.name))
 		g.write('(')
-		g.expr(node.left)
+		g.expr(g.pool.expr(node.left))
 		g.write(', ')
-		g.expr(node.right)
+		g.expr(g.pool.expr(node.right))
 		g.write(')')
 		return
 	}
@@ -282,9 +289,9 @@ fun (mut g Gen) infix_expr(node ast.InfixExpr) {
 			}
 			g.write(eq_fun)
 			g.write('(')
-			g.expr(node.left)
+			g.expr(g.pool.expr(node.left))
 			g.write(', ')
-			g.expr_as(node.right, node.right_type, node.left_type)
+			g.expr_as(g.pool.expr(node.right), node.right_type, node.left_type)
 			g.write(')')
 			return
 		}
@@ -297,11 +304,11 @@ fun (mut g Gen) infix_expr(node ast.InfixExpr) {
 		g.write('(${type_str})(')
 	}
 
-	g.expr(node.left)
+	g.expr(g.pool.expr(node.left))
 	g.write(' ')
 	g.write(node.op.c_repr())
 	g.write(' ')
-	g.expr(node.right)
+	g.expr(g.pool.expr(node.right))
 
 	if wrap_int_result {
 		g.write(')')
@@ -330,14 +337,15 @@ fun (mut g Gen) integer_literal(node ast.IntegerLiteral) {
 
 fun (mut g Gen) par_expr(node ast.ParExpr) {
 	g.write('(')
-	g.expr(node.expr)
+	g.expr(g.pool.expr(node.expr))
 	g.write(')')
 }
 
 fun (mut g Gen) prefix_expr(node ast.PrefixExpr) {
 	// `&Struct{}` must outlive the current scope, so copy the literal to the heap
-	if node.op == .amp and node.right is ast.StructInit {
-		init := node.right as ast.StructInit
+	right := g.pool.expr(node.right)
+	if node.op == .amp and right is ast.StructInit {
+		init := right as ast.StructInit
 		type_str := g.typ(init.typ)
 		g.write('(${type_str}*)memcpy(malloc(sizeof(${type_str})), &')
 		g.struct_init(init)
@@ -346,7 +354,7 @@ fun (mut g Gen) prefix_expr(node ast.PrefixExpr) {
 	}
 
 	g.write(node.op.c_repr())
-	g.expr(node.right)
+	g.expr(right)
 }
 
 fun (mut g Gen) selector_expr(node ast.SelectorExpr) {
@@ -354,12 +362,12 @@ fun (mut g Gen) selector_expr(node ast.SelectorExpr) {
 	if node.field_name == 'length' and g.table.get_final_sym(g.concrete_sym(node.expr_type)).kind == .map {
 		g.write('map_len(')
 		g.write('*'.repeat(node.expr_type.get_nr_amp()))
-		g.expr(node.expr)
+		g.expr(g.pool.expr(node.expr))
 		g.write(')')
 		return
 	}
 
-	g.expr(node.expr)
+	g.expr(g.pool.expr(node.expr))
 	if node.expr_type.get_nr_amp() > 0 {
 		g.write('->')
 	} else {
@@ -406,7 +414,7 @@ fun (mut g Gen) string_inter_literal(node ast.StringInterLiteral) {
 		g.write('from_c_string("${esc_val}")')
 		g.write(', ')
 		if i < node.exprs.length {
-			g.expr_to_string(node.exprs[i], node.expr_types[i])
+			g.expr_to_string(g.pool.expr(node.exprs[i]), node.expr_types[i])
 			g.write(', ')
 		}
 	}
@@ -428,9 +436,9 @@ fun (mut g Gen) struct_init(node ast.StructInit) {
 		g.write('.${name} = ')
 		init_idx := inited_fields.index(field.name)
 		if init_idx != -1 {
-			g.expr_value(node.fields[init_idx].expr, node.fields[init_idx].typ, field.typ)
-		} else if not (field.expr is ast.InvalidExpr) {
-			g.expr_value(field.expr, field.expr_type, field.typ)
+			g.expr_value(g.pool.expr(node.fields[init_idx].expr), node.fields[init_idx].typ, field.typ)
+		} else if field.expr != ast.NO_EXPR {
+			g.expr_value(g.pool.expr(field.expr), field.expr_type, field.typ)
 		} else if g.needs_default_init(field.typ) {
 			g.default_value(field.typ)
 		} else {
@@ -460,7 +468,7 @@ fun (mut g Gen) needs_default_init(typ ast.Type) bool {
 	}
 
 	for field in g.struct_fields(typ) {
-		if not (field.expr is ast.InvalidExpr) or g.needs_default_init(field.typ) {
+		if field.expr != ast.NO_EXPR or g.needs_default_init(field.typ) {
 			return true
 		}
 	}

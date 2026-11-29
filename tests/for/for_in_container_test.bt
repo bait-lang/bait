@@ -1,0 +1,56 @@
+// SPDX-FileCopyrightText: Lukas Neubert <lukas.neubert@proton.me>
+// SPDX-License-Identifier: MIT
+
+fun opt_arr(fail bool) ![]i32 {
+	if fail {
+		return error('fail')
+	}
+	return [1, 2]
+}
+
+static container_calls := 0
+
+fun counted_arr() []i32 {
+	container_calls += 1
+	return [10, 20, 30]
+}
+
+fun counted_map() map[string]i32 {
+	container_calls += 1
+	return map{
+		'a': 1
+		'b': 2
+	}
+}
+
+fun test_or_block_container() {
+	mut sum := 0
+	for x in opt_arr(false) or { [5] } {
+		sum += x
+	}
+	assert sum == 3
+
+	sum = 0
+	for x in opt_arr(true) or { [5] } {
+		sum += x
+	}
+	assert sum == 5
+}
+
+fun test_container_evaluated_once() {
+	container_calls = 0
+	mut sum := 0
+	for x in counted_arr() {
+		sum += x
+	}
+	assert sum == 60
+	assert container_calls == 1
+
+	container_calls = 0
+	sum = 0
+	for _, v in counted_map() {
+		sum += v
+	}
+	assert sum == 3
+	assert container_calls == 1
+}

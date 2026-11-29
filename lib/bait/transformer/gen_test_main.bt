@@ -4,81 +4,81 @@ package transformer
 
 import bait.ast
 
-fun (t Transformer) gen_test_main() &ast.File {
+fun (mut t Transformer) gen_test_main() &ast.File {
 	mut test_main := ast.FunDecl{
 		name = "main"
 		return_type = ast.VOID_TYPE
 	}
 
 	if t.gen_ctx.has_test_begin {
-		test_main.stmts.push(ast.ExprStmt{
-			expr = ast.CallExpr{
+		test_main.stmts.push(t.pool.add_stmt(ast.ExprStmt{
+			expr = t.pool.add_expr(ast.CallExpr{
 				name = "testsuite_begin"
-			}
-		})
+			})
+		}))
 	}
 
 	// `test_runner.file = "path/to/file"`
 	esc_path := t.path.replace("\\", "\\\\")
-	test_main.stmts.push(ast.AssignStmt{
+	test_main.stmts.push(t.pool.add_stmt(ast.AssignStmt{
 		op = .assign
-		left = ast.SelectorExpr{
-			expr = ast.Ident{
+		left = t.pool.add_expr(ast.SelectorExpr{
+			expr = t.pool.add_expr(ast.Ident{
 				name = "builtin__test_runner"
-			}
+			})
 			field_name = "file"
-		}
-		right = ast.StringLiteral{
+		})
+		right = t.pool.add_expr(ast.StringLiteral{
 			val = esc_path
-		}
-	})
+		})
+	}))
 
 	// `test_runner.fun_name = "main"`
 	for name in t.gen_ctx.test_fun_names {
-		test_main.stmts.push(ast.AssignStmt{
+		test_main.stmts.push(t.pool.add_stmt(ast.AssignStmt{
 			op = .assign
-			left = ast.SelectorExpr{
-				expr = ast.Ident{
+			left = t.pool.add_expr(ast.SelectorExpr{
+				expr = t.pool.add_expr(ast.Ident{
 					name = "builtin__test_runner"
-				}
+				})
 				field_name = "fun_name"
-			}
-			right = ast.StringLiteral{
+			})
+			right = t.pool.add_expr(ast.StringLiteral{
 				val = name
-			}
-		})
+			})
+		}))
 
-		test_main.stmts.push(ast.ExprStmt{
-			expr = ast.CallExpr{
+		test_main.stmts.push(t.pool.add_stmt(ast.ExprStmt{
+			expr = t.pool.add_expr(ast.CallExpr{
 				name = name
-			}
-		})
+			})
+		}))
 	}
 
 	if t.gen_ctx.has_test_end {
-		test_main.stmts.push(ast.ExprStmt{
-			expr = ast.CallExpr{
+		test_main.stmts.push(t.pool.add_stmt(ast.ExprStmt{
+			expr = t.pool.add_expr(ast.CallExpr{
 				name = "testsuite_end"
-			}
-		})
+			})
+		}))
 	}
 
 	// exit(test_runner.exit_code())
-	test_main.stmts.push(ast.ExprStmt{
-		expr = ast.CallExpr{
+	test_main.stmts.push(t.pool.add_stmt(ast.ExprStmt{
+		expr = t.pool.add_expr(ast.CallExpr{
 			name = "exit"
 			args = [
 				ast.CallArg{
 					// TODO properly transform this (requires changes to method calls)
-					expr = ast.HashExpr{
+					expr = t.pool.add_expr(ast.HashExpr{
 						val = "TestRunner_exit_code(builtin__test_runner)"
-					}
+					})
 				}
 			]
-		}
-	})
+		})
+	}))
 	return ast.File{
 		pkg_name = "main"
-		stmts = [test_main as ast.Stmt]
+		stmts = [t.pool.add_stmt(test_main)]
 	}
 }

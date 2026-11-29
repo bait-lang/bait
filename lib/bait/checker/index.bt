@@ -6,18 +6,21 @@ import bait.ast
 import bait.token
 
 fun (mut c Checker) index_expr(mut node ast.IndexExpr) ast.Type {
-	node.left_type = c.expr(node.left)
+	mut left_expr := c.pool.expr(node.left)
+	node.left_type = c.expr(mut left_expr)
 
 	was_index := c.is_index
 	c.is_index = true
-	idx_type := c.expr(node.index)
+	mut index_expr := c.pool.expr(node.index)
+	idx_type := c.expr(mut index_expr)
+	node.index_type = idx_type
 	c.is_index = was_index
 
 	sym := c.table.get_sym(node.left_type)
 
 	if sym.kind == .array {
  		// Array slicing
-		if node.index is ast.RangeExpr {
+		if index_expr is ast.RangeExpr {
 			if c.is_lhs_assign{
 				c.error('cannot assign to array slice', node.pos)
 				return ast.ERROR_TYPE
@@ -33,7 +36,7 @@ fun (mut c Checker) index_expr(mut node ast.IndexExpr) ast.Type {
 	}
 
 	// Slicing is not supported
-	if node.index is ast.RangeExpr {
+	if index_expr is ast.RangeExpr {
 		c.error("slicing is only supported for arrays", node.pos)
 		return ast.ERROR_TYPE
 	}
@@ -73,13 +76,15 @@ fun (mut c Checker) range_expr(mut node ast.RangeExpr) ast.Type {
 		return ast.ERROR_TYPE
 	}
 
-	if not (node.low is ast.Void) {
-		lt := c.expr(node.low)
+	mut low := c.pool.expr(node.low)
+	if not (low is ast.Void) {
+		lt := c.expr(mut low)
 		c.check_int_index(lt, node.pos)
 	}
 
-	if not (node.high is ast.Void) {
-		ht := c.expr(node.high)
+	mut high := c.pool.expr(node.high)
+	if not (high is ast.Void) {
+		ht := c.expr(mut high)
 		c.check_int_index(ht, node.pos)
 	}
 

@@ -46,7 +46,7 @@ fun (mut g Gen) return_error(msg string) {
 }
 
 fun (mut g Gen) return_result(node ast.ReturnStmt) {
-	expr := node.expr
+	expr := g.pool.expr(node.expr)
 
 	// The checker wraps values into a typeless `Result`, so anything else is an error
 	if expr is ast.StructInit {
@@ -64,7 +64,7 @@ fun (mut g Gen) return_value(node ast.ReturnStmt, init ast.StructInit) {
 	g.write('return (${g.result_type(value)}){ .is_error = false')
 	if init.fields.length > 0 {
 		g.write(', .data = ')
-		g.expr_as(init.fields[0].expr, node.typ, value)
+		g.expr_as(g.pool.expr(init.fields[0].expr), node.typ, value)
 	}
 	g.writeln(' };')
 }

@@ -1,0 +1,52 @@
+// SPDX-FileCopyrightText: Lukas Neubert <lukas.neubert@proton.me>
+// SPDX-License-Identifier: MIT
+package ast
+
+// Handle of an expression stored in `Pool.exprs`
+type ExprId := i32
+
+// Handle of a statement stored in `Pool.stmts`
+type StmtId := i32
+
+// Absent child. Points to the `InvalidExpr` / `InvalidStmt` sentinel at index 0
+pub const NO_EXPR := 0 as ExprId
+pub const NO_STMT := 0 as StmtId
+
+// Flat storage of all AST nodes of one compilation, see docs/design/compiler.md#flat-ast
+pub struct Pool {
+	global exprs []Expr
+	global stmts []Stmt
+}
+
+pub fun new_pool() &Pool {
+	mut p := &Pool{}
+	p.exprs.push(InvalidExpr{})
+	p.stmts.push(InvalidStmt{})
+	return p
+}
+
+pub fun (mut p Pool) add_expr(e Expr) ExprId {
+	p.exprs.push(e)
+	return (p.exprs.length - 1) as ExprId
+}
+
+pub fun (mut p Pool) add_stmt(s Stmt) StmtId {
+	p.stmts.push(s)
+	return (p.stmts.length - 1) as StmtId
+}
+
+pub fun (p Pool) expr(id ExprId) Expr {
+	return p.exprs[id as i32]
+}
+
+pub fun (p Pool) stmt(id StmtId) Stmt {
+	return p.stmts[id as i32]
+}
+
+pub fun (mut p Pool) set_expr(id ExprId, e Expr) {
+	p.exprs[id as i32] = e
+}
+
+pub fun (mut p Pool) set_stmt(id StmtId, s Stmt) {
+	p.stmts[id as i32] = s
+}

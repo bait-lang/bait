@@ -67,7 +67,7 @@ pub fun compile(prefs preference.Prefs) i32 {
 
 	mut b := Builder{
 		prefs = prefs
-		parser = parser.new(ast.new_table(), sema_ctx, prefs)
+		parser = parser.new(ast.new_table(), ast.new_pool(), sema_ctx, prefs)
 	}
 
 	// Collect files for compilation
@@ -148,6 +148,7 @@ pub fun compile(prefs preference.Prefs) i32 {
 	b.checker = checker.Checker{
 		prefs = b.prefs
 		table = b.parser.table
+		pool = b.parser.pool
 		sema_ctx = sema_ctx
 		gen_ctx = &context.GenContext{}
 		files = b.parsed_files
@@ -200,6 +201,7 @@ pub fun compile(prefs preference.Prefs) i32 {
 	timers.start('TRANSFORM')
 	mut trans := transformer.Transformer{
 		prefs = b.prefs
+		pool = b.parser.pool
 		gen_ctx = b.checker.gen_ctx
 	}
 	trans.transform_files(b.parsed_files)
@@ -216,7 +218,7 @@ pub fun compile(prefs preference.Prefs) i32 {
 fun (b Builder) code_gen_js() i32 {
 	// Run JSGen and write it to the outfile
 	timers.start('GEN')
-	res := jsgen.gen(b.parsed_files, b.parser.table, b.prefs) + '\n'
+	res := jsgen.gen(b.parsed_files, b.parser.table, b.parser.pool, b.prefs) + '\n'
 	timers.show('GEN')
 	ensure_dir_exists(os.dir(b.prefs.out_name))
 	os.write_file(b.prefs.out_name, res)
@@ -236,7 +238,7 @@ fun (b Builder) code_gen_js() i32 {
 
 fun (mut b Builder) code_gen_c() i32 {
 	timers.start('GEN')
-	res := cgen.gen(b.parsed_files, b.parser.table, b.prefs) + '\n'
+	res := cgen.gen(b.parsed_files, b.parser.table, b.parser.pool, b.prefs) + '\n'
 	timers.show('GEN')
 
 	if b.prefs.os == .windows {

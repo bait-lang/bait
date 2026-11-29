@@ -13,3 +13,27 @@ fun test_division_assign() {
 	i /= 2
 	assert i == 0
 }
+
+struct DivItem {
+	mut n i32
+}
+
+static div_index_calls := 0
+
+fun div_index(i i32) !i32 {
+	div_index_calls += 1
+	return i
+}
+
+fun test_division_assign_evaluates_target_once() {
+	mut arr := [7, 9]
+	arr[div_index(1) or { 0 }] /= 2
+	assert arr == [7, 4]
+	assert div_index_calls == 1
+
+	mut items := [DivItem{ n = 7 }, DivItem{ n = 9 }]
+	items[div_index(0) or { 1 }].n /= 2
+	assert items[0].n == 3
+	assert items[1].n == 9
+	assert div_index_calls == 2
+}

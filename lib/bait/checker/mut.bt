@@ -13,7 +13,7 @@ pub fun (mut c Checker) expect_mutable(e ast.Expr) {
 	}
 
 	if e is ast.SelectorExpr {
-		c.expect_mutable(e.expr)
+		c.expect_mutable(c.pool.expr(e.expr))
 		_ = c.expect_field_mutable(e)
 	}
 }
@@ -61,7 +61,7 @@ fun (mut c Checker) warn_immutable_root(e ast.Expr, what string) {
 				return
 			}
 		}
-		c.warn_immutable_root(e.expr, what)
+		c.warn_immutable_root(c.pool.expr(e.expr), what)
 		return
 	}
 
@@ -70,6 +70,6 @@ fun (mut c Checker) warn_immutable_root(e ast.Expr, what string) {
 		if e.left_type.get_nr_amp() > 0 {
 			return
 		}
-		c.warn_immutable_root(e.left, what)
+		c.warn_immutable_root(c.pool.expr(e.left), what)
 	}
 }

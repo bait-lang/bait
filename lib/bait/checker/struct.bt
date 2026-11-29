@@ -37,15 +37,16 @@ fun (mut c Checker) struct_decl(node ast.StructDecl) {
 		}
 
 		// Check the default value if present
-		if field.expr is ast.InvalidExpr {
+		if field.expr == ast.NO_EXPR {
 			continue
 		}
 		c.expected_type = field.typ
-		typ := c.expr(mut field.expr)
+		mut def_expr := c.pool.expr(field.expr)
+		typ := c.expr(mut def_expr)
 		c.expected_type = ast.VOID_TYPE
 		field.expr_type = typ
 		if not c.check_types(typ, field.typ) {
-			c.error('default value not matches field type ${c.table.type_name(field.typ)}', field.expr.pos())
+			c.error('default value not matches field type ${c.table.type_name(field.typ)}', def_expr.pos())
 		}
 	}
 
@@ -66,7 +67,7 @@ fun (mut c Checker) struct_decl(node ast.StructDecl) {
 fun (mut c Checker) concrete_type(typ ast.Type) ast.Type {
 	sym := c.table.get_sym(typ)
 	if sym.kind == .generic and c.cur_concrete_types.length > 0 {
-		i := c.cur_fun.generic_names.index(sym.mix_name)
+		i := c.cur_generic_names.index(sym.mix_name)
 		if i < 0 or i >= c.cur_concrete_types.length {
 			return typ
 		}
@@ -115,7 +116,7 @@ fun (mut c Checker) struct_init(mut node ast.StructInit) ast.Type {
 		}
 
 		c.expected_type = def.typ
-		expr_type := c.expr(field.expr)
+		expr_type := c.expr_id(field.expr)
 		field.typ = expr_type
 
 		if def.typ == ast.ERROR_TYPE or expr_type == ast.ERROR_TYPE {
@@ -154,7 +155,7 @@ fun (mut c Checker) check_init_field_values(init ast.StructInit, info ast.Struct
 			continue
 		}
 
-		if not (def_field.expr is ast.InvalidExpr) {
+		if def_field.expr != ast.NO_EXPR {
 			continue
 		}
 

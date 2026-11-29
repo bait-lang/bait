@@ -5,11 +5,11 @@ package c
 import bait.ast
 import bait.errors
 
-fun (mut g Gen) stmts(stmts []ast.Stmt) {
+fun (mut g Gen) stmts(stmts []ast.StmtId) {
 	g.save_stmt_offset()
 	g.indent += 1
-	for stmt in stmts {
-		g.stmt(stmt)
+	for id in stmts {
+		g.stmt(g.pool.stmt(id))
 	}
 	g.indent -= 1
 }
@@ -44,9 +44,9 @@ fun (mut g Gen) assign_stmt(node ast.AssignStmt) {
 	copy := not g.is_for_in_val
 	g.is_for_in_val = false
 
-	if node.left is ast.BlankIdent {
+	if g.pool.expr(node.left) is ast.BlankIdent {
 		g.write('(void)(')
-		g.expr(node.right)
+		g.expr(g.pool.expr(node.right))
 		g.writeln(');')
 		return
 	}
@@ -54,9 +54,9 @@ fun (mut g Gen) assign_stmt(node ast.AssignStmt) {
 	// `for mut val in arr`: `val` points to the element
 	if g.is_for_in_ref {
 		g.is_for_in_ref = false
-		left := node.left as ast.Ident
+		left := g.pool.expr(node.left) as ast.Ident
 		g.write('${g.typ(node.right_type)}* ${c_esc(left.name)} = &')
-		g.expr(node.right)
+		g.expr(g.pool.expr(node.right))
 		g.writeln(';')
 		g.ref_vars.push(left.name)
 		return
@@ -65,12 +65,12 @@ fun (mut g Gen) assign_stmt(node ast.AssignStmt) {
 	if node.op == .decl_assign {
 		type_str := g.typ(node.right_type)
 		g.write('${type_str} ')
-	} else if node.left_type.get_nr_amp() > node.right_type.get_nr_amp() and node.left is ast.Ident {
+	} else if node.left_type.get_nr_amp() > node.right_type.get_nr_amp() and g.pool.expr(node.left) is ast.Ident {
 		g.write('*')
 	}
 
 	g.is_lhs_assign = true
-	g.expr(node.left)
+	g.expr(g.pool.expr(node.left))
 	g.is_lhs_assign = false
 
 	lsym := g.table.get_sym(node.left_type)
@@ -79,9 +79,9 @@ fun (mut g Gen) assign_stmt(node ast.AssignStmt) {
 		overload := lsym.overloads[node.op.c_repr()]
 		g.write(c_esc(lsym.mix_name + '_' + overload.name))
 		g.write('(')
-		g.expr(node.left)
+		g.expr(g.pool.expr(node.left))
 		g.write(', ')
-		g.expr(node.right)
+		g.expr(g.pool.expr(node.right))
 		g.writeln(');')
 		return
 	}
@@ -105,9 +105,9 @@ fun (mut g Gen) assign_stmt(node ast.AssignStmt) {
 
 fun (mut g Gen) assign_right(node ast.AssignStmt, copy bool) {
 	if copy and (node.op == .assign or node.op == .decl_assign) {
-		g.expr_value(node.right, node.right_type, node.left_type)
+		g.expr_value(g.pool.expr(node.right), node.right_type, node.left_type)
 	} else {
-		g.expr_as(node.right, node.right_type, node.left_type)
+		g.expr_as(g.pool.expr(node.right), node.right_type, node.left_type)
 	}
 }
 
@@ -123,10 +123,10 @@ fun (mut g Gen) const_decl(node ast.ConstDecl){
 	name := c_name(node.name)
 	full_name := pkg + '__' + name
 	g.save_stmt_offset()
-	val := g.expr_string(node.expr)
+	val := g.expr_string(g.pool.expr(node.expr))
 
 	// Values with statements (e.g. from `if` expressions) cannot be used as C initialisers
-	if val.contains('\n') or node.expr is ast.ArrayInit or node.expr is ast.CallExpr or node.expr is ast.MapInit {
+	if val.contains('\n') or g.pool.expr(node.expr) is ast.ArrayInit or g.pool.expr(node.expr) is ast.CallExpr or g.pool.expr(node.expr) is ast.MapInit {
 		typ := g.typ(node.typ)
 		g.init_global_in_main(full_name, typ, val)
 	} else if node.typ.is_int() {
@@ -139,7 +139,7 @@ fun (mut g Gen) const_decl(node ast.ConstDecl){
 
 fun (mut g Gen) expr_stmt(node ast.ExprStmt) {
 	g.save_stmt_offset()
-	g.expr(node.expr)
+	g.expr(g.pool.expr(node.expr))
 	if not g.empty_line {
 		g.writeln(";")
 	}
@@ -179,7 +179,7 @@ fun (mut g Gen) for_loop(node ast.ForLoop) {
 		continue_label = g.push_loop_continue_label(node.label)
 	}
 	g.write('while (')
-	g.expr(node.cond)
+	g.expr(g.pool.expr(node.cond))
 	g.writeln(') {')
 	g.stmts(node.stmts)
 	if continue_label.length > 0 {
@@ -197,11 +197,11 @@ fun (mut g Gen) for_classic_loop(node ast.ForClassicLoop) {
 	}
 	g.is_for_loop_head = true
 	g.write('for (')
-	g.stmt(node.init)
+	g.stmt(g.pool.stmt(node.init))
 	g.write('; ')
-	g.expr(node.cond)
+	g.expr(g.pool.expr(node.cond))
 	g.write('; ')
-	g.stmt(node.inc)
+	g.stmt(g.pool.stmt(node.inc))
 	g.writeln(') {')
 	g.is_for_loop_head = false
 	g.stmts(node.stmts)
@@ -224,8 +224,8 @@ fun (mut g Gen) for_in_loop(node ast.ForInLoop){
 	if node.label.length > 0 {
 		continue_label = g.push_loop_continue_label(node.label)
 	}
-	i := g.expr_string(node.idxvar)
-	container := g.expr_string(node.expr)
+	i := g.expr_string(g.pool.expr(node.idxvar))
+	container := g.expr_string(g.pool.expr(node.expr))
 	g.writeln('for (i32 ${i} = 0; ${i} < ${container}.length; ${i}++) {')
 	g.for_in_body(node, sym.kind != .string)
 	if continue_label.length > 0 {
@@ -251,11 +251,11 @@ fun (mut g Gen) for_in_map(node ast.ForInLoop){
 	if node.label.length > 0 {
 		continue_label = g.push_loop_continue_label(node.label)
 	}
-	container := g.expr_string(node.expr)
+	container := g.expr_string(g.pool.expr(node.expr))
 	keys_var := g.new_temp_var()
 	g.writeln('Array ${keys_var} = Map_keys(${container});')
 	i := g.new_temp_var()
-	idxvar := g.expr_string(node.idxvar)
+	idxvar := g.expr_string(g.pool.expr(node.idxvar))
 	g.writeln('for (i32 ${i} = 0; ${i} < ${keys_var}.length; ${i}++) {')
 	g.writeln('\tstring ${idxvar} = *(string*)(Array_get(${keys_var}, ${i}));')
 	g.for_in_body(node, true)
@@ -284,9 +284,9 @@ fun (mut g Gen) static_decl(node ast.StaticDecl){
 	pkg := c_name(g.pkg)
 	full_name := pkg + '__' + name
 	g.save_stmt_offset()
-	expr := g.expr_string(node.expr)
+	expr := g.expr_string(g.pool.expr(node.expr))
 	typ := g.typ(node.typ)
-	if is_c_literal(node.expr) {
+	if is_c_literal(g.pool.expr(node.expr)) {
 		g.globals_out.write('${typ} ${full_name} = ${expr};\n')
 	} else {
 		g.init_global_in_main(full_name, typ, expr)
@@ -329,9 +329,9 @@ fun (mut g Gen) return_stmt(node ast.ReturnStmt){
 	}
 
 	g.write('return')
-	if not (node.expr is ast.InvalidExpr) {
+	if node.expr != ast.NO_EXPR {
 		g.write(" ")
-		g.expr_value(node.expr, node.typ, g.cur_fun.return_type)
+		g.expr_value(g.pool.expr(node.expr), node.typ, g.cur_fun.return_type)
 	}
 	g.writeln(';')
 }
