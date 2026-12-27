@@ -1,0 +1,65 @@
+// SPDX-FileCopyrightText: Lukas Neubert
+// SPDX-License-Identifier: MIT
+import strconv
+
+// Would replace the types used by the conversion if those had the same names
+struct Decimal {
+	x i32
+}
+
+struct U128 {
+	x i32
+}
+
+fun reprint(s string) string {
+	return strconv.f64_to_str(strconv.atof(s))
+}
+
+fun test_f64_powers_of_ten() {
+	// Together, these use every stored power of ten and five
+	for e := 21; e <= 308; e += 1 {
+		assert reprint('1e+${e}') == '1e+${e}'
+	}
+	for e := 7; e <= 323; e += 1 {
+		assert reprint('1e-${e}') == '1e-${e}'
+	}
+}
+
+fun test_user_types() {
+	assert Decimal{ x = 1 }.x + U128{ x = 2 }.x == 3
+}
+
+fun test_f64_limits() {
+	assert reprint('1.7976931348623157e+308') == '1.7976931348623157e+308'
+	assert reprint('2.2250738585072014e-308') == '2.2250738585072014e-308' // smallest normal
+	assert reprint('2.225073858507201e-308') == '2.225073858507201e-308' // largest subnormal
+	assert reprint('-5e-324') == '-5e-324'
+}
+
+fun test_f64_precision() {
+	// Needs the correction of a derived power of ten
+	assert reprint('8518901861945920000') == '8518901861945920000'
+	// Odd significand, a shorter decimal lies exactly on the interval bound
+	assert reprint('35109365847856148') == '35109365847856148'
+	// Power of two, where the narrower interval needs one more digit
+	assert reprint('4.5569512622227484e-305') == '4.5569512622227484e-305'
+}
+
+fun test_f64_layout() {
+	assert reprint('9007199254740993000') == '9007199254740993000'
+	assert reprint('123456789012345680000') == '123456789012345680000'
+	assert reprint('1.2345678901234568e+21') == '1.2345678901234568e+21'
+	assert reprint('-0.0000012345678901234567') == '-0.0000012345678901234567'
+	assert reprint('1.2345678901234566e-7') == '1.2345678901234566e-7'
+	assert reprint('1234567890123456.8') == '1234567890123456.8'
+}
+
+fun test_f32_layout() {
+	assert strconv.f32_to_str(#C.'1e21f' as f32) == '1e+21'
+	assert strconv.f32_to_str(#C.'1e20f' as f32) == '100000000000000000000'
+	assert strconv.f32_to_str(#C.'-1.17549435e-38f' as f32) == '-1.1754944e-38'
+	assert strconv.f32_to_str(#C.'1.17549421e-38f' as f32) == '1.1754942e-38'
+	assert strconv.f32_to_str(#C.'-1.0f / 0.0f' as f32) == '-Infinity'
+	assert strconv.f32_to_str(#C.'0.0f / 0.0f' as f32) == 'NaN'
+	assert strconv.f32_to_str(#C.'-0.0f' as f32) == '0'
+}

@@ -8,6 +8,10 @@ All notable changes are documented in this file.
 ### Compiler internals
 - ast: Store all nodes in one flat pool per compilation and refer to children by id (`ExprId`, `StmtId`)
 
+### Standard Library
+- builtin:
+  - _[C]_ `f32.str()` and `f64.str()` print the shortest round-tripping decimal, formatted like in JS
+
 
 ## 0.0.10 - 2026-11-28
 ### Standard Library
