@@ -6,13 +6,92 @@ fun test_floats() {
 	assert f == 1.23
 }
 
+fun pow2_neg(n i32) f64 {
+	mut f := 1.0
+	for i := 0; i < n; i += 1 {
+		f /= 2.0
+	}
+	return f
+}
+
 fun test_str_precision() {
 	// Not precicely storable but should be round-tripped
-	// TODO fix on C backend
-	// f1 := 3.14
-	// assert f1.str() == '3.14'
+	f1 := 3.14
+	assert f1.str() == '3.14'
 
 	// Precision of 17 decimals in output
 	f2 := 123.45678901234567890
 	assert f2.str() == '123.45678901234568'
+
+	sum := 0.1 + 0.2
+	assert sum.str() == '0.30000000000000004'
+	third := 1.0 / 3.0
+	assert third.str() == '0.3333333333333333'
+}
+
+fun test_str_integral() {
+	assert 1.0.str() == '1'
+	assert 100.0.str() == '100'
+	assert 100000000000000000000.0.str() == '100000000000000000000'
+}
+
+fun test_str_negative() {
+	f := -1.5
+	assert f.str() == '-1.5'
+	zero := 0.0
+	assert zero.str() == '0'
+	neg_zero := -1.0 * zero
+	assert neg_zero.str() == '0'
+}
+
+fun test_str_exponent_form() {
+	small := 0.000001
+	assert small.str() == '0.000001'
+	smaller := 0.00000015
+	assert smaller.str() == '1.5e-7'
+	big := 100000000000000000000.0 * 10.0
+	assert big.str() == '1e+21'
+	neg_big := -12345.0 * big
+	assert neg_big.str() == '-1.2345e+25'
+}
+
+fun test_str_power_of_two() {
+	// The nearest 16 digit decimal does not round-trip, the next one does
+	f := pow2_neg(44)
+	assert f.str() == '5.684341886080802e-14'
+}
+
+fun test_str_subnormal() {
+	smallest := pow2_neg(1074)
+	assert smallest.str() == '5e-324'
+	f := pow2_neg(1070)
+	assert f.str() == '8e-323'
+}
+
+fun test_str_nan_and_infinity() {
+	zero := 0.0
+	nan := zero / zero
+	assert nan.str() == 'NaN'
+	inf := 1.0 / zero
+	assert inf.str() == 'Infinity'
+	neg_inf := -1.0 / zero
+	assert neg_inf.str() == '-Infinity'
+}
+
+fun test_str_f32() {
+	a := 3.14 as f32
+	assert a.str() == '3.14'
+	b := 0.1 as f32
+	assert b.str() == '0.1'
+	c := -1.5 as f32
+	assert c.str() == '-1.5'
+	d := 16777216.0 as f32
+	assert d.str() == '16777216'
+}
+
+fun test_str_in_array_and_interpolation() {
+	arr := [3.14, -0.5, 2.0]
+	assert arr.str() == '[3.14, -0.5, 2]'
+	f := 3.14
+	assert 'f = ${f}' == 'f = 3.14'
 }

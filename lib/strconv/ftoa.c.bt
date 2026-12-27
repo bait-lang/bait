@@ -1,0 +1,353 @@
+// SPDX-FileCopyrightText: Lukas Neubert
+// SPDX-License-Identifier: MIT
+package strconv
+
+// Float to string conversion with the Schubfach algorithm from Raffaello Giulietti's paper
+// "The Schubfach way to render doubles". It finds the shortest decimal that parses back to the same
+// float, and the closest one to the float if there are several. Only integer arithmetic is used.
+
+// Smallest power of ten in the table of `pow10`, and the distance between its entries
+const BASE_POW10_MIN := -303
+const BASE_POW10_STEP := 27
+
+// Longest output: sign, `0.`, 5 zeros, 17 digits and the null terminator
+const FTOA_BUF_SIZE := 26
+
+// The type names are prefixed, because a type of the same name in the user program would replace them
+struct FtoaU128 {
+	hi u64
+	lo u64
+}
+
+// The value is `digits * 10^exp`
+struct FtoaDecimal {
+	mut digits u64
+	mut exp i32
+}
+
+// Formats `f` like JavaScript's `Number.prototype.toString`
+pub fun f64_to_str(f f64) string {
+	mut bits := 0 as u64
+	#C.memcpy(&bits, &f, 8)
+	negative := (bits >> 63) != 0
+	biased_exp := ((bits >> 52) & 0x7ff) as i32
+	fraction := bits & 0xfffffffffffff
+
+	if biased_exp == 0x7ff {
+		return non_finite_str(negative, fraction != 0)
+	}
+	if biased_exp == 0 {
+		return finite_str(negative, fraction, -1074, false)
+	}
+	return finite_str(negative, fraction | 0x10000000000000, biased_exp - 1075, fraction == 0 and biased_exp > 1)
+}
+
+// Like `f64_to_str`, but the result only has to be unique among the `f32` values
+pub fun f32_to_str(f f32) string {
+	mut bits := 0 as u32
+	#C.memcpy(&bits, &f, 4)
+	negative := (bits >> 31) != 0
+	biased_exp := ((bits >> 23) & 0xff) as i32
+	fraction := (bits & 0x7fffff) as u64
+
+	if biased_exp == 0xff {
+		return non_finite_str(negative, fraction != 0)
+	}
+	if biased_exp == 0 {
+		return finite_str(negative, fraction, -149, false)
+	}
+	return finite_str(negative, fraction | 0x800000, biased_exp - 150, fraction == 0 and biased_exp > 1)
+}
+
+fun non_finite_str(negative bool, is_nan bool) string {
+	if is_nan {
+		return 'NaN'
+	}
+	if negative {
+		return '-Infinity'
+	}
+	return 'Infinity'
+}
+
+// Formats `c * 2^q`, see `shortest_decimal` for the parameters
+fun finite_str(negative bool, c u64, q i32, lower_closer bool) string {
+	if c == 0 {
+		return '0' // Also covers -0.0
+	}
+	return layout_decimal(negative, shortest_decimal(c, q, lower_closer))
+}
+
+// Returns the shortest decimal that rounds to the float `c * 2^q`, without trailing zeros.
+// `lower_closer` is set for powers of two, where the gap to the next smaller float is only
+// half as wide as the gap to the next larger one.
+fun shortest_decimal(c u64, q i32, lower_closer bool) FtoaDecimal {
+	// The float and the bounds of its rounding interval, in units of `2^(q-2)`
+	cb := c * 4
+	mut cb_lower := cb - 2
+	cb_upper := cb + 2
+	// k = floor(log10(interval width))
+	mut k := floor_shr(q * 1262611, 22)
+	if lower_closer {
+		cb_lower = cb - 1
+		k = floor_shr(q * 1262611 - 524031, 22)
+	}
+
+	// Scale all three to units of `10^k`. The results have two fractional bits.
+	h := (q + floor_log2_pow10(-k) + 1) as u64
+	g := pow10(-k)
+	mut lower := round_to_odd(g, cb_lower << h)
+	v := round_to_odd(g, cb << h)
+	mut upper := round_to_odd(g, cb_upper << h)
+	// Ties round to even, so the bounds themselves only belong to the interval if `c` is even
+	if (c & 1) == 1 {
+		lower += 1
+		upper -= 1
+	}
+
+	s := v / 4
+	// Try the two neighbours with one digit less. At most one of them can be in the interval,
+	// because they are further apart than its width.
+	if s >= 10 {
+		short := s / 10
+		down_ok := lower <= short * 40
+		up_ok := short * 40 + 40 <= upper
+		if down_ok != up_ok {
+			return strip_zeros(pick(short, up_ok), k + 1)
+		}
+	}
+
+	down_ok := lower <= s * 4
+	up_ok := s * 4 + 4 <= upper
+	if down_ok != up_ok {
+		return strip_zeros(pick(s, up_ok), k)
+	}
+
+	// Both are in the interval: take the closer one, or the even one for ties
+	mid := s * 4 + 2
+	return strip_zeros(pick(s, v > mid or (v == mid and (s & 1) == 1)), k)
+}
+
+fun pick(n u64, round_up bool) u64 {
+	if round_up {
+		return n + 1
+	}
+	return n
+}
+
+fun strip_zeros(digits u64, exp i32) FtoaDecimal {
+	mut d := FtoaDecimal{
+		digits = digits
+		exp = exp
+	}
+	for d.digits % 10 == 0 {
+		d.digits /= 10
+		d.exp += 1
+	}
+	return d
+}
+
+// Lays out the digits as specified by ECMAScript's `Number::toString`
+fun layout_decimal(negative bool, d FtoaDecimal) string {
+	mut count := 1
+	for rest := d.digits / 10; rest > 0; rest /= 10 {
+		count += 1
+	}
+	// The value is `0.<digits> * 10^point`
+	point := count + d.exp
+
+	buf := #C.malloc(FTOA_BUF_SIZE)
+	mut pos := 0
+	if negative {
+		buf[0] = `-`
+		pos = 1
+	}
+
+	if count <= point and point <= 21 {
+		// 1200
+		write_digits(buf, pos, d.digits, count)
+		write_zeros(buf, pos + count, d.exp)
+		pos += point
+	} else if 0 < point and point <= 21 {
+		// 1.2
+		write_with_point(buf, pos, d.digits, count, point)
+		pos += count + 1
+	} else if -6 < point and point <= 0 {
+		// 0.0012
+		write_zeros(buf, pos, 2 - point)
+		buf[pos + 1] = `.`
+		pos += 2 - point
+		write_digits(buf, pos, d.digits, count)
+		pos += count
+	} else {
+		// 1.2e-7
+		if count == 1 {
+			write_digits(buf, pos, d.digits, 1)
+			pos += 1
+		} else {
+			write_with_point(buf, pos, d.digits, count, 1)
+			pos += count + 1
+		}
+
+		mut exp := point - 1
+		buf[pos] = `e`
+		buf[pos + 1] = `+`
+		if exp < 0 {
+			buf[pos + 1] = `-`
+			exp = -exp
+		}
+		pos += 2
+
+		mut exp_count := 1
+		if exp >= 100 {
+			exp_count = 3
+		} else if exp >= 10 {
+			exp_count = 2
+		}
+		write_digits(buf, pos, exp as u64, exp_count)
+		pos += exp_count
+	}
+
+	buf[pos] = 0 as u8
+	return string{
+		str = buf
+		length = pos
+	}
+}
+
+fun write_zeros(buf &u8, pos i32, count i32) {
+	for i := 0; i < count; i += 1 {
+		buf[pos + i] = `0`
+	}
+}
+
+// Writes the lowest `count` decimal digits of `n`
+fun write_digits(buf &u8, pos i32, n u64, count i32) {
+	mut rest := n
+	for i := pos + count - 1; i >= pos; i -= 1 {
+		buf[i] = `0` + (rest % 10) as u8
+		rest /= 10
+	}
+}
+
+// Like `write_digits`, with a decimal point after the first `point` digits
+fun write_with_point(buf &u8, pos i32, n u64, count i32, point i32) {
+	write_digits(buf, pos + 1, n, count)
+	for i := pos; i < pos + point; i += 1 {
+		buf[i] = buf[i + 1]
+	}
+	buf[pos + point] = `.`
+}
+
+// Returns `floor(x / 2^n)`. Right shifts of negative numbers are implementation-defined in C.
+fun floor_shr(x i32, n i32) i32 {
+	if x < 0 {
+		return ~(~x >> n)
+	}
+	return x >> n
+}
+
+// Returns `floor(log2(10^e))`
+fun floor_log2_pow10(e i32) i32 {
+	return floor_shr(e * 1741647, 19)
+}
+
+// Returns the integer part of `g * cp / 2^128`, with the lowest bit set if the result is inexact.
+// This keeps comparisons with the result correct.
+fun round_to_odd(g FtoaU128, cp u64) u64 {
+	x := mul64(g.lo, cp)
+	y := mul64(g.hi, cp)
+	low := y.lo + x.hi
+	mut high := y.hi
+	if low < y.lo {
+		high += 1
+	}
+	// `g` is rounded up, so a value of 1 is still exact
+	if low > 1 {
+		return high | 1
+	}
+	return high
+}
+
+// Returns the full product of `a` and `b`
+fun mul64(a u64, b u64) FtoaU128 {
+	a_lo := a & 0xffffffff
+	a_hi := a >> 32
+	b_lo := b & 0xffffffff
+	b_hi := b >> 32
+
+	low := a_lo * b_lo
+	cross := a_lo * b_hi
+	mid := a_hi * b_lo + (low >> 32) + (cross & 0xffffffff)
+	return FtoaU128{
+		hi = a_hi * b_hi + (cross >> 32) + (mid >> 32)
+		lo = (mid << 32) | (low & 0xffffffff)
+	}
+}
+
+// Returns the 128 most significant bits of `10^e`, rounded up. Supports exponents from -292 to 324.
+// Only every 27th power is stored, the others are derived from it by multiplying with a power
+// of five. This table compression is taken from Junekey Jeon's Dragonbox.
+fun pow10(e i32) FtoaU128 {
+	// Raw C, because Bait array constants are allocated and filled at program start.
+	// These start at 10^-303, which makes all derived powers at most 1 too small.
+	#C.'static const uint64_t base_powers[24][2] = {
+		{0xaf8e5410288e1b6f, 0x07ecf0ae5ee44dda}, {0x8dd01fad907ffc3b, 0xae3da7d97f6792e4},
+		{0xe51c79a85916f484, 0x82b7e12780e7401b}, {0xb913179899f68584, 0x28e2557b59846e40},
+		{0x9580869f0e7aac0e, 0xd45d35e6ae3d4da1}, {0xf18899b1bc3f8ca1, 0xdc44e6c3cb279ac2},
+		{0xc31bfa0fe5698db8, 0x486e494fcff30a63}, {0x9d9ba7832936edc0, 0xd54b944b84aa4c0e},
+		{0xfea126b7d78186bc, 0xe2f610c84987bfa9}, {0xcdb02555653131b6, 0x3792f412cb06794e},
+		{0xa6274bbdd0fadd61, 0xecb1ad8aeacdd58f}, {0x8637bd05af6c69b5, 0xa63f9a49c2c1b110},
+		{0xd8d726b7177a8000, 0x0000000000000000}, {0xaf298d050e4395d6, 0x9670b12b7f410000},
+		{0x8d7eb76070a08aec, 0xfc1e1de5cf543ca3}, {0xe498f455c38b997a, 0x0b6dfb9c0f956448},
+		{0xb8a8d9bbe123f017, 0xb80b0047445d4185}, {0x952ab45cfa97a0b2, 0xdd945a747bf26184},
+		{0xf0fdf2d3f3c30b9f, 0x656d44a2a11c51d6}, {0xc2abf989935ddbfe, 0x6acff893d00ea436},
+		{0x9d412e0806e88aa5, 0x8e1f289560ee864f}, {0xfe0efb53d30dd4d7, 0xed238cd383aa0111},
+		{0xcd3a1230c43fb26f, 0x28ce1bd2e55f35ec}, {0xa5c7ea73224deff3, 0x12b9b522906c0801}
+	}'
+	#C.'static const uint64_t powers_of_5[27] = {
+		0x1, 0x5, 0x19, 0x7d, 0x271,
+		0xc35, 0x3d09, 0x1312d, 0x5f5e1, 0x1dcd65,
+		0x9502f9, 0x2e90edd, 0xe8d4a51, 0x48c27395, 0x16bcc41e9,
+		0x71afd498d, 0x2386f26fc1, 0xb1a2bc2ec5, 0x3782dace9d9, 0x1158e460913d,
+		0x56bc75e2d631, 0x1b1ae4d6e2ef5, 0x878678326eac9, 0x2a5a058fc295ed, 0xd3c21bcecceda1,
+		0x422ca8b0a00a425, 0x14adf4b7320334b9
+	}'
+	// One bit per power, set if 1 has to be added to the derived value
+	#C.'static const uint64_t corrections[10] = {
+		0x3f9effd6c7270000, 0x7ffee5229801efff, 0xc0434182ffffff6f, 0x483781d492b1ffc5,
+		0x000010a13c238082, 0xfbffff8000000000, 0xebfc9244a21fffff, 0x5fcbce9a742ac2fc,
+		0xff1fffafeffffffd, 0x000193ba3f89ffb3
+	}'
+
+	index := e - BASE_POW10_MIN
+	base_index := index / BASE_POW10_STEP
+	offset := index % BASE_POW10_STEP
+	bit := (index % 64) as u64
+	correction := (#C.'corrections[index / 64]' as u64 >> bit) & 1
+	base := FtoaU128{
+		hi = #C.'base_powers[base_index][0]' as u64
+		lo = #C.'base_powers[base_index][1]' as u64
+	}
+	if offset == 0 {
+		return FtoaU128{
+			hi = base.hi
+			lo = base.lo + correction
+		}
+	}
+
+	factor := #C.'powers_of_5[offset]' as u64
+	low := mul64(base.lo, factor)
+	high := mul64(base.hi, factor)
+	mid := high.lo + low.hi
+	mut top := high.hi
+	if mid < high.lo {
+		top += 1
+	}
+
+	// Drop the bits that the factor added
+	shift := (floor_log2_pow10(e) - floor_log2_pow10(e - offset) - offset) as u64
+	return FtoaU128{
+		hi = (mid >> shift) | (top << (64 - shift))
+		lo = ((low.lo >> shift) | (mid << (64 - shift))) + correction
+	}
+}

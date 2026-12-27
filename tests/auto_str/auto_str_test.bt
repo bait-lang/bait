@@ -34,6 +34,19 @@ fun test_nested_struct() {
 type StructAlias := Bar
 type I32Alias := i32
 
+struct FloatBar {
+	f f64
+}
+
+fun test_float_struct() {
+	b := FloatBar {
+		f = 3.14
+	}
+	assert b.str() == 'FloatBar{
+  f = 3.14
+}'
+}
+
 fun test_alias() {
 	x := Bar{} as StructAlias
 	assert x.str() == 'Bar{

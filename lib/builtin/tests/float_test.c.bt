@@ -1,0 +1,19 @@
+// SPDX-FileCopyrightText: Lukas Neubert
+// SPDX-License-Identifier: MIT
+
+// C only, because casting to f32 does not round on the JS backend
+
+fun test_f32_str() {
+	third := 1.0 as f32 / 3.0 as f32
+	assert third.str() == '0.33333334'
+
+	// Power of two, where the nearest 8 digit decimal does not round-trip
+	pow := #C.'0x1p-96f' as f32
+	assert pow.str() == '1.2621775e-29'
+
+	max := #C.'3.4028235e+38f' as f32
+	assert max.str() == '3.4028235e+38'
+
+	smallest := #C.'1e-45f' as f32
+	assert smallest.str() == '1e-45'
+}

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 package builtin
 
+import strconv
+
 type i8 := #C.int8_t
 type i16 := #C.int16_t
 type i32 := #C.int32_t
@@ -53,16 +55,12 @@ pub fun (n u64) str() string {
 	return from_c_string(buf)
 }
 
+// Prints the shortest decimal that parses back to the same value, formatted like in JS
 pub fun (n f32) str() string {
-	length := #C.snprintf(#C.'NULL' as &u8, 0, "%.9g".str, n as f64)
-	buf := #C.malloc(length + 1)
-	_ = #C.snprintf(buf, length + 1, "%.9g".str, n as f64)
-	return from_c_string(buf)
+	return strconv.f32_to_str(n)
 }
 
+// Prints the shortest decimal that parses back to the same value, formatted like in JS
 pub fun (n f64) str() string {
-	length := #C.snprintf(#C.'NULL' as &u8, 0, "%.17g".str, n)
-	buf := #C.malloc(length + 1)
-	_ = #C.snprintf(buf, length + 1, "%.17g".str, n)
-	return from_c_string(buf)
+	return strconv.f64_to_str(n)
 }
